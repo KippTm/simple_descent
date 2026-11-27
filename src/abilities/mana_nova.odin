@@ -41,7 +41,7 @@ cast_mana_nova :: proc(state: ^structs.Game_State, slot: int, aim_dir, move_inpu
 	state.player.nova_visual_timer = structs.NOVA_VISUAL_DUR
 
 	cx, cy := structs.world_to_cell(p_pos)
-	cell_rad := i32(math.ceil((radius + 16.0) / structs.GRID_CELL_SIZE))
+	cell_rad := i32(math.ceil((radius + 24.0) / structs.GRID_CELL_SIZE))
 	state.query_stamp += 1
 	stamp := state.query_stamp
 

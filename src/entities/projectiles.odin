@@ -15,6 +15,28 @@ spawn_projectile :: proc(state: ^structs.Game_State, pos, dir: [2]f32, ability_s
 	abilities.spawn_bolt_projectile(state, pos, dir, 520.0, 4.0, 15.0 * level_mult, 1.75, ability_slot)
 }
 
+spawn_enemy_projectile :: proc(
+	state: ^structs.Game_State,
+	pos, dir: [2]f32,
+	speed, radius, damage, lifetime: f32,
+) {
+	if state.projectile_count >= structs.MAX_PROJECTILES do return
+
+	idx := state.projectile_count
+	state.projectile_count += 1
+
+	state.projectiles[idx] = structs.Projectile {
+		kind           = .Enemy_Bolt,
+		pos            = pos,
+		vel            = dir * speed,
+		radius         = radius,
+		damage         = damage,
+		lifetime       = lifetime,
+		ability_slot   = -1,
+		last_hit_enemy = -1,
+	}
+}
+
 remove_projectile :: #force_inline proc(state: ^structs.Game_State, idx: int) {
 	last := state.projectile_count - 1
 	if idx != last {
@@ -115,7 +137,7 @@ update_projectiles :: proc(state: ^structs.Game_State, dt: f32) {
 			if state.projectiles[i].pulse_timer <= 0 {
 				state.projectiles[i].pulse_timer = state.projectiles[i].pulse_interval
 				aura_rad := state.projectiles[i].aura_radius
-				cell_rad := i32(math.ceil((aura_rad + 16.0) / structs.GRID_CELL_SIZE))
+				cell_rad := i32(math.ceil((aura_rad + 24.0) / structs.GRID_CELL_SIZE))
 				state.query_stamp += 1
 				stamp := state.query_stamp
 
@@ -137,6 +159,22 @@ update_projectiles :: proc(state: ^structs.Game_State, dt: f32) {
 							e_idx = state.grid.next_in_cell[e_idx]
 						}
 					}
+				}
+			}
+
+		case .Enemy_Bolt:
+			diff := p_pos - state.player.pos
+			min_dist := p_rad + state.player.radius
+			if linalg.length2(diff) <= min_dist * min_dist {
+				if state.player.reflect_timer > 0 {
+					abilities.on_player_reflect_projectile(state, i)
+				} else if state.player.invuln_timer <= 0 {
+					remaining_dmg := abilities.absorb_with_mana_shield(state, state.projectiles[i].damage)
+					if remaining_dmg > 0 {
+						state.player.hp = max(0, state.player.hp - remaining_dmg)
+					}
+					state.player.invuln_timer = structs.PLAYER_IFRAME_DURATION
+					remove_projectile(state, i)
 				}
 			}
 		}

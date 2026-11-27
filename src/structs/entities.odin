@@ -5,9 +5,129 @@ package structs
 // -----------------------------------------------------------------------------
 
 Enemy_Kind :: enum u8 {
-	Basic_Chaser,
-	Ranged_Shooter,
-	Boss,
+	Basic_Chaser,   // Tier 1 (Base)
+	Fast_Stalker,   // Tier 2
+	Ranged_Shooter, // Tier 3
+	Heavy_Brute,    // Tier 4
+	Elite_Vanguard, // Tier 5
+	Boss,           // Tier 6
+}
+
+Enemy_Def :: struct {
+	kind:             Enemy_Kind,
+	name:             cstring,
+	tier:             int,
+	base_hp:          f32,
+	base_damage:      f32,
+	base_speed:       f32,
+	speed_jitter:     f32,
+	radius:           f32,
+	xp_reward:        f32,
+	min_wave:         int,
+	preferred_range:  f32, // > 0: ranged enemy tries to hold this distance
+	attack_range:     f32, // Max distance to fire ranged bolts
+	attack_cooldown:  f32, // Seconds between ranged attacks (0 = melee only)
+	projectile_speed: f32,
+	projectile_count: int,
+}
+
+ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
+	.Basic_Chaser = {
+		kind             = .Basic_Chaser,
+		name             = "Basic Chaser",
+		tier             = 1,
+		base_hp          = 40.0,
+		base_damage      = 12.0,
+		base_speed       = 92.0,
+		speed_jitter     = 12.0,
+		radius           = 10.0,
+		xp_reward        = 5.0,
+		min_wave         = 1,
+	},
+	.Fast_Stalker = {
+		kind             = .Fast_Stalker,
+		name             = "Fast Stalker",
+		tier             = 2,
+		base_hp          = 60.0,
+		base_damage      = 15.0,
+		base_speed       = 126.0,
+		speed_jitter     = 12.0,
+		radius           = 9.5,
+		xp_reward        = 8.0,
+		min_wave         = 2,
+	},
+	.Ranged_Shooter = {
+		kind             = .Ranged_Shooter,
+		name             = "Ranged Shooter",
+		tier             = 3,
+		base_hp          = 85.0,
+		base_damage      = 18.0,
+		base_speed       = 88.0,
+		speed_jitter     = 8.0,
+		radius           = 11.5,
+		xp_reward        = 11.0,
+		min_wave         = 3,
+		preferred_range  = 220.0,
+		attack_range     = 360.0,
+		attack_cooldown  = 2.1,
+		projectile_speed = 260.0,
+		projectile_count = 1,
+	},
+	.Heavy_Brute = {
+		kind             = .Heavy_Brute,
+		name             = "Heavy Brute",
+		tier             = 4,
+		base_hp          = 150.0,
+		base_damage      = 24.0,
+		base_speed       = 72.0,
+		speed_jitter     = 6.0,
+		radius           = 15.0,
+		xp_reward        = 18.0,
+		min_wave         = 4,
+	},
+	.Elite_Vanguard = {
+		kind             = .Elite_Vanguard,
+		name             = "Elite Vanguard",
+		tier             = 5,
+		base_hp          = 240.0,
+		base_damage      = 30.0,
+		base_speed       = 108.0,
+		speed_jitter     = 6.0,
+		radius           = 16.5,
+		xp_reward        = 30.0,
+		min_wave         = 6,
+	},
+	.Boss = {
+		kind             = .Boss,
+		name             = "Stage Boss",
+		tier             = 6,
+		base_hp          = 550.0,
+		base_damage      = 38.0,
+		base_speed       = 82.0,
+		speed_jitter     = 4.0,
+		radius           = 22.0,
+		xp_reward        = 60.0,
+		min_wave         = 5,
+		attack_range     = 420.0,
+		attack_cooldown  = 2.6,
+		projectile_speed = 240.0,
+		projectile_count = 3,
+	},
+}
+
+// Very gentle per-wave enemy scaling multiplier.
+// Wave 1 (or <= 1) is 1.0x (exact base stats).
+// Each subsequent wave adds +2% HP/damage and +0.5% speed (capped at 1.5x).
+WAVE_STRENGTH_STEP  :: 0.02
+WAVE_SPEED_STEP     :: 0.005
+WAVE_SPEED_MULT_CAP :: 1.50
+
+wave_strength_multiplier :: #force_inline proc(wave: int) -> f32 {
+	return 1.0 + f32(WAVE_STRENGTH_STEP) * f32(max(wave - 1, 0))
+}
+
+wave_speed_multiplier :: #force_inline proc(wave: int) -> f32 {
+	return min(1.0 + f32(WAVE_SPEED_STEP) * f32(max(wave - 1, 0)), f32(WAVE_SPEED_MULT_CAP))
 }
 
 Enemy :: struct {
@@ -15,9 +135,11 @@ Enemy :: struct {
 	vel:                   [2]f32,
 	hp:                    f32,
 	max_hp:                f32,
+	damage:                f32,
 	speed:                 f32,
 	radius:                f32,
 	kind:                  Enemy_Kind,
+	attack_timer:          f32,
 	status_flags:          Status_Flags,
 	burn_timer:            f32,
 	slow_timer:            f32,
@@ -29,6 +151,7 @@ Projectile_Kind :: enum u8 {
 	Bolt,
 	Returning_Knife,
 	Mana_Orb,
+	Enemy_Bolt,
 }
 
 Projectile :: struct {

@@ -60,25 +60,67 @@ render_world_grid :: proc(player_pos: [2]f32) {
 	}
 }
 
+enemy_base_color :: proc(kind: structs.Enemy_Kind) -> rl.Color {
+	switch kind {
+	case .Basic_Chaser:
+		return {215, 65, 65, 255}   // Tier 1: Crimson red
+	case .Fast_Stalker:
+		return {235, 130, 50, 255}  // Tier 2: Bright amber
+	case .Ranged_Shooter:
+		return {180, 75, 225, 255}  // Tier 3: Vivid violet
+	case .Heavy_Brute:
+		return {150, 38, 58, 255}   // Tier 4: Dark armored crimson
+	case .Elite_Vanguard:
+		return {235, 185, 55, 255}  // Tier 5: Royal gold
+	case .Boss:
+		return {220, 40, 110, 255}  // Tier 6: Magenta-crimson boss
+	}
+	return {215, 65, 65, 255}
+}
+
 render_enemies :: proc(state: ^structs.Game_State) {
 	for i in 0 ..< state.enemy_count {
 		pos := state.enemies[i].pos
 		rad := state.enemies[i].radius
 		hp := state.enemies[i].hp
 		max_hp := state.enemies[i].max_hp
+		kind := state.enemies[i].kind
 		flags := state.enemies[i].status_flags
 
-		color := rl.Color{215, 65, 65, 255}
+		color := enemy_base_color(kind)
 		if .Slow in flags do color = {90, 185, 255, 255}
 		if .Burn in flags do color = {255, 145, 40, 255}
 
-		rl.DrawRectangleV({pos.x - rad, pos.y - rad}, {rad * 2, rad * 2}, color)
+		switch kind {
+		case .Basic_Chaser:
+			rl.DrawRectangleV({pos.x - rad, pos.y - rad}, {rad * 2, rad * 2}, color)
+		case .Fast_Stalker:
+			rl.DrawPoly({pos.x, pos.y}, 4, rad * 1.25, 0.0, color)
+			rl.DrawPolyLinesEx({pos.x, pos.y}, 4, rad * 1.25, 0.0, 1.5, {255, 210, 130, 220})
+		case .Ranged_Shooter:
+			rl.DrawPoly({pos.x, pos.y}, 6, rad * 1.12, 0.0, color)
+			rl.DrawPolyLinesEx({pos.x, pos.y}, 6, rad * 1.12, 0.0, 1.5, {235, 175, 255, 220})
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.35, {245, 220, 255, 255})
+		case .Heavy_Brute:
+			rect := rl.Rectangle{pos.x - rad, pos.y - rad, rad * 2, rad * 2}
+			rl.DrawRectangleRec(rect, color)
+			rl.DrawRectangleLinesEx(rect, 3.0, {215, 175, 110, 255})
+		case .Elite_Vanguard:
+			rl.DrawPoly({pos.x, pos.y}, 8, rad * 1.08, 22.5, color)
+			rl.DrawPolyLinesEx({pos.x, pos.y}, 8, rad * 1.08, 22.5, 2.5, {255, 240, 165, 255})
+			rl.DrawPoly({pos.x, pos.y}, 4, rad * 0.48, 0.0, {255, 250, 220, 240})
+		case .Boss:
+			rl.DrawCircleLinesV({pos.x, pos.y}, rad + 4.5, {255, 95, 165, 190})
+			rl.DrawPoly({pos.x, pos.y}, 8, rad * 1.08, 22.5, color)
+			rl.DrawPolyLinesEx({pos.x, pos.y}, 8, rad * 1.08, 22.5, 3.0, {255, 195, 220, 255})
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.38, {255, 235, 245, 255})
+		}
 
-		// Small health bar above each enemy
-		bar_w: f32 = 22.0
-		bar_h: f32 = 4.0
+		// Health bar above each enemy, scaled cleanly with tier radius
+		bar_w: f32 = max(f32(22.0), rad * 2.2)
+		bar_h: f32 = 6.0 if kind == .Boss else 4.0
 		bar_x := pos.x - bar_w * 0.5
-		bar_y := pos.y - rad - 8.0
+		bar_y := pos.y - rad - (11.0 if kind == .Boss else 8.0)
 		hp_ratio := clamp(hp / max(max_hp, 1.0), 0.0, 1.0)
 
 		rl.DrawRectangleRec({bar_x - 1, bar_y - 1, bar_w + 2, bar_h + 2}, {10, 10, 14, 220})
@@ -108,6 +150,10 @@ render_projectiles :: proc(state: ^structs.Game_State) {
 			rl.DrawCircleLinesV({pos.x, pos.y}, aura, {130, 195, 255, 140})
 			rl.DrawCircleV({pos.x, pos.y}, rad, {150, 220, 255, 255})
 			rl.DrawCircleV({pos.x, pos.y}, rad * 0.5, rl.RAYWHITE)
+		case .Enemy_Bolt:
+			rl.DrawCircleV({pos.x, pos.y}, rad + 2.0, {255, 65, 115, 120})
+			rl.DrawCircleV({pos.x, pos.y}, rad, {255, 80, 130, 255})
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.45, {255, 225, 235, 255})
 		}
 	}
 }
@@ -231,10 +277,12 @@ render_player :: proc(player: ^structs.Player) {
 
 render_hud :: proc(state: ^structs.Game_State) {
 	// Top-Left Stats & Player HUD Health Bar
+	wave_mult := structs.wave_strength_multiplier(state.wave)
 	rl.DrawText(
 		fmt.ctprintf(
-			"Wave: %d | Enemies: %d | Kills: %d / %d | FPS: %d",
+			"Wave: %d (x%.2f) | Enemies: %d | Kills: %d / %d | FPS: %d",
 			state.wave,
+			wave_mult,
 			state.enemy_count,
 			state.kill_count,
 			state.kill_quota,

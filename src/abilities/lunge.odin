@@ -53,7 +53,7 @@ check_lunge_hitbox :: proc(state: ^structs.Game_State) {
 	dir := state.player.lunge_dir
 	reach := state.player.lunge_range
 	tip := p_pos + dir * reach
-	margin := f32(LUNGE_HITBOX_WIDTH + 20.0)
+	margin := f32(LUNGE_HITBOX_WIDTH + 24.0)
 
 	min_x, min_y := structs.world_to_cell({min(p_pos.x, tip.x) - margin, min(p_pos.y, tip.y) - margin})
 	max_x, max_y := structs.world_to_cell({max(p_pos.x, tip.x) + margin, max(p_pos.y, tip.y) + margin})

@@ -10,20 +10,43 @@ import "../structs"
 // Enemy Pool Management & Simulation
 // -----------------------------------------------------------------------------
 
+ENEMY_SPREAD_STEP :: 0.24 // Radians between bolts when an enemy fires multiple projectiles
+ENEMY_BOLT_RADIUS :: 5.0
+ENEMY_BOLT_LIFE   :: 2.4
+
 spawn_enemy :: proc(state: ^structs.Game_State, pos: [2]f32, kind: structs.Enemy_Kind) {
 	if state.enemy_count >= structs.MAX_ENEMIES do return
 
 	idx := state.enemy_count
 	state.enemy_count += 1
 
+	def := structs.ENEMY_DEFS[kind]
+	strength_mult := structs.wave_strength_multiplier(state.wave)
+	speed_mult := structs.wave_speed_multiplier(state.wave)
+
+	scaled_hp := def.base_hp * strength_mult
+	scaled_damage := def.base_damage * strength_mult
+	jitter: f32 = 0.0
+	if def.speed_jitter > 0 {
+		jitter = rand.float32_range(-def.speed_jitter, def.speed_jitter)
+	}
+	scaled_speed := (def.base_speed + jitter) * speed_mult
+
+	initial_attack_timer: f32 = 0.0
+	if def.attack_cooldown > 0 {
+		initial_attack_timer = def.attack_cooldown * rand.float32_range(0.55, 1.0)
+	}
+
 	state.enemies[idx] = structs.Enemy {
 		pos                   = pos,
 		vel                   = {0, 0},
-		hp                    = 40.0,
-		max_hp                = 40.0,
-		speed                 = 92.0 + rand.float32_range(-12.0, 12.0),
-		radius                = 10.0,
+		hp                    = scaled_hp,
+		max_hp                = scaled_hp,
+		damage                = scaled_damage,
+		speed                 = scaled_speed,
+		radius                = def.radius,
 		kind                  = kind,
+		attack_timer          = initial_attack_timer,
 		status_flags          = {},
 		last_hit_ability_slot = -1,
 	}
@@ -73,20 +96,57 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 			}
 		}
 
+		def := structs.ENEMY_DEFS[state.enemies[i].kind]
 		e_pos := state.enemies[i].pos
 		to_player := player_pos - e_pos
 		dist_sq := linalg.length2(to_player)
-		steer: [2]f32
+		dist: f32 = 0.0
+		dir_to_player: [2]f32
 		if dist_sq > 0.001 {
-			steer = to_player / math.sqrt(dist_sq)
+			dist = math.sqrt(dist_sq)
+			dir_to_player = to_player / dist
+		}
+
+		steer: [2]f32
+		if def.preferred_range > 0 {
+			// Ranged enemies approach until preferred range, and back off if the player closes in
+			if dist > def.preferred_range + 30.0 {
+				steer = dir_to_player
+			} else if dist < def.preferred_range - 40.0 {
+				steer = -dir_to_player * 0.65
+			}
+		} else {
+			steer = dir_to_player
+		}
+
+		// Ranged / Boss projectile attacks
+		if def.attack_cooldown > 0 && def.projectile_count > 0 {
+			state.enemies[i].attack_timer -= dt
+			if state.enemies[i].attack_timer <= 0 && dist_sq > 0.001 && dist <= def.attack_range {
+				state.enemies[i].attack_timer = def.attack_cooldown
+				base_angle := math.atan2(dir_to_player.y, dir_to_player.x)
+				count := def.projectile_count
+				half_spread := f32(count - 1) * f32(ENEMY_SPREAD_STEP) * 0.5
+				for p in 0 ..< count {
+					angle := base_angle - half_spread + f32(p) * f32(ENEMY_SPREAD_STEP)
+					shot_dir := [2]f32{math.cos(angle), math.sin(angle)}
+					spawn_enemy_projectile(
+						state,
+						e_pos + shot_dir * (state.enemies[i].radius + 4.0),
+						shot_dir,
+						def.projectile_speed,
+						ENEMY_BOLT_RADIUS,
+						state.enemies[i].damage,
+						ENEMY_BOLT_LIFE,
+					)
+				}
+			}
 		}
 
 		// Query 3x3 neighborhood in spatial hash for soft separation
 		separation: [2]f32
 		cx, cy := structs.world_to_cell(e_pos)
 		e_rad := state.enemies[i].radius
-		sep_diam := e_rad * 2.0
-		sep_diam_sq := sep_diam * sep_diam
 
 		for dy in i32(-1) ..= 1 {
 			for dx in i32(-1) ..= 1 {
@@ -96,6 +156,8 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 					if int(other) != i {
 						diff := e_pos - state.enemies[other].pos
 						d2 := linalg.length2(diff)
+						sep_diam := e_rad + state.enemies[other].radius
+						sep_diam_sq := sep_diam * sep_diam
 						if d2 > 0.0001 && d2 < sep_diam_sq {
 							d := math.sqrt(d2)
 							separation += (diff / d) * ((sep_diam - d) / sep_diam)
@@ -114,12 +176,13 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 		hit_dist_sq := linalg.length2(hit_diff)
 		contact_dist := player_rad + e_rad
 		if hit_dist_sq <= contact_dist * contact_dist {
+			contact_dmg := state.enemies[i].damage
 			if state.player.reflect_timer > 0 {
 				state.enemies[i].pos = new_pos
-				abilities.on_player_reflect_hit(state, i, 12.0)
+				abilities.on_player_reflect_hit(state, i, contact_dmg)
 				new_pos = state.enemies[i].pos
 			} else if state.player.invuln_timer <= 0 {
-				remaining_dmg := abilities.absorb_with_mana_shield(state, 12.0)
+				remaining_dmg := abilities.absorb_with_mana_shield(state, contact_dmg)
 				if remaining_dmg > 0 {
 					state.player.hp = max(0, state.player.hp - remaining_dmg)
 				}

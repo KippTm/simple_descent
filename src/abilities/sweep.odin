@@ -43,7 +43,7 @@ cast_sweep :: proc(state: ^structs.Game_State, slot: int, aim_dir, move_input: [
 
 	p_pos := state.player.pos
 	cx, cy := structs.world_to_cell(p_pos)
-	cell_rad := i32(math.ceil((range + 16.0) / structs.GRID_CELL_SIZE))
+	cell_rad := i32(math.ceil((range + 24.0) / structs.GRID_CELL_SIZE))
 	state.query_stamp += 1
 	stamp := state.query_stamp
 

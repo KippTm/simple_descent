@@ -17,15 +17,7 @@ xp_for_next_level :: #force_inline proc(level: int) -> f32 {
 }
 
 enemy_xp_reward :: proc(kind: structs.Enemy_Kind) -> f32 {
-	switch kind {
-	case .Basic_Chaser:
-		return 5.0
-	case .Ranged_Shooter:
-		return 9.0
-	case .Boss:
-		return 50.0
-	}
-	return 5.0
+	return structs.ENEMY_DEFS[kind].xp_reward
 }
 
 grant_ability_xp :: proc(ability: ^structs.Ability, amount: f32) {

@@ -1,0 +1,248 @@
+package tests
+
+import "core:math"
+import "core:testing"
+import "../src/abilities"
+import "../src/entities"
+import "../src/states"
+import "../src/structs"
+
+@(test)
+test_enemy_tiers_strictly_stronger_from_base :: proc(t: ^testing.T) {
+	// Verify Basic_Chaser preserves the exact original baseline stats
+	base := structs.ENEMY_DEFS[.Basic_Chaser]
+	testing.expect_value(t, base.tier, 1)
+	testing.expect_value(t, base.base_hp, f32(40.0))
+	testing.expect_value(t, base.base_damage, f32(12.0))
+	testing.expect_value(t, base.radius, f32(10.0))
+	testing.expect_value(t, base.xp_reward, f32(5.0))
+
+	// Every successive tier must be strictly stronger in HP, damage, and XP
+	ordered := [?]structs.Enemy_Kind{
+		.Basic_Chaser,
+		.Fast_Stalker,
+		.Ranged_Shooter,
+		.Heavy_Brute,
+		.Elite_Vanguard,
+		.Boss,
+	}
+
+	for i in 0 ..< len(ordered) {
+		def := structs.ENEMY_DEFS[ordered[i]]
+		testing.expect_value(t, def.kind, ordered[i])
+		testing.expect(t, def.name != "", "Expected enemy tier to have a name")
+		testing.expect_value(t, def.tier, i + 1)
+		testing.expect_value(t, abilities.enemy_xp_reward(ordered[i]), def.xp_reward)
+
+		if i > 0 {
+			prev := structs.ENEMY_DEFS[ordered[i - 1]]
+			testing.expect(t, def.base_hp > prev.base_hp, "Expected higher tier HP > previous tier HP")
+			testing.expect(t, def.base_damage > prev.base_damage, "Expected higher tier damage > previous tier damage")
+			testing.expect(t, def.xp_reward > prev.xp_reward, "Expected higher tier XP > previous tier XP")
+		}
+	}
+}
+
+@(test)
+test_spawn_enemy_applies_tier_stats :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	state.wave = 1
+	entities.init_player(&state.player)
+
+	for kind in structs.Enemy_Kind {
+		state.enemy_count = 0
+		entities.spawn_enemy(state, {100, 0}, kind)
+		testing.expect_value(t, state.enemy_count, 1)
+
+		def := structs.ENEMY_DEFS[kind]
+		e := state.enemies[0]
+		testing.expect_value(t, e.kind, kind)
+		testing.expect_value(t, e.hp, def.base_hp)
+		testing.expect_value(t, e.max_hp, def.base_hp)
+		testing.expect_value(t, e.damage, def.base_damage)
+		testing.expect_value(t, e.radius, def.radius)
+		testing.expect(
+			t,
+			e.speed >= def.base_speed - def.speed_jitter - 0.01 &&
+			e.speed <= def.base_speed + def.speed_jitter + 0.01,
+			"Expected spawned speed within tier speed +/- jitter range",
+		)
+	}
+}
+
+@(test)
+test_wave_multiplier_gently_scales_enemies :: proc(t: ^testing.T) {
+	// Wave 0 and Wave 1 use exact base stats (1.0x)
+	testing.expect_value(t, structs.wave_strength_multiplier(0), f32(1.0))
+	testing.expect_value(t, structs.wave_strength_multiplier(1), f32(1.0))
+	testing.expect_value(t, structs.wave_speed_multiplier(1), f32(1.0))
+
+	// Wave 2 should be only a very small bit stronger (+2% HP/damage, +0.5% speed)
+	m1 := structs.wave_strength_multiplier(1)
+	m2 := structs.wave_strength_multiplier(2)
+	m10 := structs.wave_strength_multiplier(10)
+	testing.expect(t, m2 > m1 && (m2 - m1) <= 0.03, "Expected very small wave-over-wave strength increase")
+	testing.expect(t, m10 > m2, "Expected wave multiplier to keep increasing with wave number")
+
+	s1 := structs.wave_speed_multiplier(1)
+	s2 := structs.wave_speed_multiplier(2)
+	testing.expect(t, s2 > s1 && (s2 - s1) <= 0.01, "Expected very small wave-over-wave speed increase")
+	testing.expect_value(t, structs.wave_speed_multiplier(1000), f32(structs.WAVE_SPEED_MULT_CAP))
+
+	// Spawn enemies at Wave 1 vs Wave 2 vs Wave 10 and verify scaled HP & damage
+	state := new(structs.Game_State)
+	defer free(state)
+	entities.init_player(&state.player)
+
+	state.wave = 1
+	entities.spawn_enemy(state, {100, 0}, .Heavy_Brute)
+	w1_hp := state.enemies[0].max_hp
+	w1_dmg := state.enemies[0].damage
+
+	state.enemy_count = 0
+	state.wave = 2
+	entities.spawn_enemy(state, {100, 0}, .Heavy_Brute)
+	w2_hp := state.enemies[0].max_hp
+	w2_dmg := state.enemies[0].damage
+
+	state.enemy_count = 0
+	state.wave = 10
+	entities.spawn_enemy(state, {100, 0}, .Heavy_Brute)
+	w10_hp := state.enemies[0].max_hp
+	w10_dmg := state.enemies[0].damage
+
+	testing.expect(t, math.abs(w2_hp - w1_hp * m2) < 0.01, "Expected Wave 2 HP to match strength multiplier")
+	testing.expect(t, math.abs(w2_dmg - w1_dmg * m2) < 0.01, "Expected Wave 2 damage to match strength multiplier")
+	testing.expect(t, math.abs(w10_hp - w1_hp * m10) < 0.01, "Expected Wave 10 HP to match strength multiplier")
+	testing.expect(t, math.abs(w10_dmg - w1_dmg * m10) < 0.01, "Expected Wave 10 damage to match strength multiplier")
+}
+
+@(test)
+test_higher_tier_enemy_deals_more_contact_damage :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	state.wave = 1
+	entities.init_player(&state.player)
+	state.player.pos = {0, 0}
+
+	// Heavy Brute deals 24.0 contact damage at wave 1 (vs 12.0 for Basic Chaser)
+	entities.spawn_enemy(state, {5, 0}, .Heavy_Brute)
+	entities.grid_rebuild(state)
+	entities.update_enemies(state, 1.0 / 60.0)
+
+	expected_hp := state.player.max_hp - structs.ENEMY_DEFS[.Heavy_Brute].base_damage
+	testing.expect_value(t, state.player.hp, expected_hp)
+}
+
+@(test)
+test_ranged_shooter_fires_and_damages_player :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	state.wave = 1
+	entities.init_player(&state.player)
+	state.player.pos = {0, 0}
+
+	// Place Ranged_Shooter at its preferred range with attack timer ready to fire
+	entities.spawn_enemy(state, {200, 0}, .Ranged_Shooter)
+	state.enemies[0].attack_timer = 0.01
+
+	entities.grid_rebuild(state)
+	entities.update_enemies(state, 0.05)
+
+	testing.expect_value(t, state.projectile_count, 1)
+	testing.expect_value(t, state.projectiles[0].kind, structs.Projectile_Kind.Enemy_Bolt)
+	testing.expect_value(t, state.projectiles[0].damage, structs.ENEMY_DEFS[.Ranged_Shooter].base_damage)
+
+	// Step projectile until it hits the player
+	dt: f32 = 1.0 / 60.0
+	for _ in 0 ..< 120 {
+		if state.projectile_count == 0 do break
+		entities.grid_rebuild(state)
+		entities.update_projectiles(state, dt)
+	}
+
+	testing.expect_value(t, state.projectile_count, 0)
+	testing.expect_value(t, state.player.hp, state.player.max_hp - structs.ENEMY_DEFS[.Ranged_Shooter].base_damage)
+	testing.expect(t, state.player.invuln_timer > 0, "Expected enemy bolt hit to trigger player i-frames")
+}
+
+@(test)
+test_reflect_parries_enemy_bolt :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	state.wave = 1
+	entities.init_player(&state.player, {.Reflect, .Mana_Bolt, .Dash})
+	state.player.pos = {0, 0}
+
+	// Activate Reflect and spawn an incoming Enemy_Bolt right in front of player
+	abilities.trigger_ability(state, 0, {1, 0}, {0, 0})
+	entities.spawn_enemy_projectile(state, {12, 0}, {-1, 0}, 260.0, 5.0, 18.0, 2.0)
+
+	entities.grid_rebuild(state)
+	entities.update_projectiles(state, 1.0 / 60.0)
+
+	// Player takes 0 damage, bolt becomes a player Bolt flying back right, Reflect gains XP
+	testing.expect_value(t, state.player.hp, state.player.max_hp)
+	testing.expect_value(t, state.projectile_count, 1)
+	testing.expect_value(t, state.projectiles[0].kind, structs.Projectile_Kind.Bolt)
+	testing.expect(t, state.projectiles[0].vel.x > 0, "Expected reflected bolt to reverse direction")
+	testing.expect(t, state.player.abilities[0].xp > 0, "Expected Reflect to gain XP on projectile parry")
+}
+
+@(test)
+test_wave_spawning_introduces_tiers_and_boss :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+	entities.init_player(&state.player)
+
+	has_kind :: proc(state: ^structs.Game_State, kind: structs.Enemy_Kind) -> bool {
+		for i in 0 ..< state.enemy_count {
+			if state.enemies[i].kind == kind do return true
+		}
+		return false
+	}
+
+	// Wave 1: strictly Basic_Chaser
+	state.wave = 1
+	state.enemy_count = 0
+	states.spawn_wave(state)
+	testing.expect(t, state.enemy_count > 0, "Expected Wave 1 to spawn enemies")
+	for i in 0 ..< state.enemy_count {
+		testing.expect_value(t, state.enemies[i].kind, structs.Enemy_Kind.Basic_Chaser)
+	}
+
+	// Wave 2: introduces Fast_Stalker
+	state.wave = 2
+	state.enemy_count = 0
+	states.spawn_wave(state)
+	testing.expect(t, has_kind(state, .Fast_Stalker), "Expected Wave 2 to include Fast_Stalker")
+
+	// Wave 3: introduces Ranged_Shooter
+	state.wave = 3
+	state.enemy_count = 0
+	states.spawn_wave(state)
+	testing.expect(t, has_kind(state, .Ranged_Shooter), "Expected Wave 3 to include Ranged_Shooter")
+
+	// Wave 4: introduces Heavy_Brute
+	state.wave = 4
+	state.enemy_count = 0
+	states.spawn_wave(state)
+	testing.expect(t, has_kind(state, .Heavy_Brute), "Expected Wave 4 to include Heavy_Brute")
+
+	// Wave 5: spawns Boss
+	state.wave = 5
+	state.enemy_count = 0
+	states.spawn_wave(state)
+	testing.expect(t, has_kind(state, .Boss), "Expected Wave 5 to include Boss")
+
+	// Wave 6: introduces Elite_Vanguard
+	state.wave = 6
+	state.enemy_count = 0
+	states.spawn_wave(state)
+	testing.expect(t, has_kind(state, .Elite_Vanguard), "Expected Wave 6 to include Elite_Vanguard")
+}

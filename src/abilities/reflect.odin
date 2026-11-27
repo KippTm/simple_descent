@@ -58,3 +58,24 @@ on_player_reflect_hit :: proc(state: ^structs.Game_State, enemy_idx: int, incomi
 	// Brief post-parry i-frames so multi-enemy contact on the same frame doesn't chip the player
 	state.player.invuln_timer = max(state.player.invuln_timer, 0.20)
 }
+
+// Invoked when an enemy projectile hits the player while reflect_timer > 0.
+// Converts the incoming bolt into a faster, scaled player bolt flying back at enemies.
+on_player_reflect_projectile :: proc(state: ^structs.Game_State, proj_idx: int) {
+	slot := state.player.reflect_slot
+	if slot < 0 || slot >= state.player.ability_count do return
+
+	ability := &state.player.abilities[slot]
+	dmg_mult := 1.0 + f32(REFLECT_DAMAGE_STEP) * f32(ability.focus_ranks[.Damage])
+	reflected_damage := state.projectiles[proj_idx].damage * f32(REFLECT_DAMAGE_MULT) * dmg_mult
+
+	state.projectiles[proj_idx].kind = .Bolt
+	state.projectiles[proj_idx].vel = -state.projectiles[proj_idx].vel * 1.4
+	state.projectiles[proj_idx].damage = reflected_damage
+	state.projectiles[proj_idx].ability_slot = slot
+	state.projectiles[proj_idx].lifetime = max(state.projectiles[proj_idx].lifetime, 1.5)
+	state.projectiles[proj_idx].last_hit_enemy = -1
+
+	grant_ability_xp(ability, REFLECT_PARRY_XP)
+	state.player.invuln_timer = max(state.player.invuln_timer, 0.20)
+}
