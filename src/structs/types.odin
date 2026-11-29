@@ -23,6 +23,15 @@ PLAYER_IFRAME_DURATION :: 0.55
 DASH_DURATION          :: 0.15
 DASH_SPEED             :: 760.0
 
+// Wave Pacing & Spawning Configuration
+WAVE_GAP_DURATION          :: 4.0    // Seconds between clearing a wave and spawning the next
+WAVE_SPAWN_MIN_DIST        :: 320.0  // Minimum spawn distance from player
+WAVE_SPAWN_BOSS_MIN_DIST   :: 520.0  // Minimum spawn distance for bosses
+WAVE_SPAWN_BASE_MAX_DIST   :: 1150.0 // Base outer spawn radius on wave 1
+WAVE_SPAWN_MAX_DIST_STEP   :: 60.0   // Extra outer spawn radius per wave
+WAVE_SPAWN_MAX_DIST_CAP    :: 1750.0 // Maximum outer spawn radius
+WAVE_SPAWN_MIN_SPACING     :: 120.0  // Minimum target distance between spawned enemies
+
 // Spatial Hash Grid Configuration
 // Using a power-of-two bucket count allows fast bitwise modulo (& (GRID_BUCKETS - 1))
 GRID_CELL_SIZE :: 32.0

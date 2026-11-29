@@ -1,6 +1,7 @@
 package states
 
 import "core:math"
+import "core:math/linalg"
 import "core:math/rand"
 import rl "vendor:raylib"
 import "../entities"
@@ -43,27 +44,80 @@ pick_enemy_kind_for_wave :: proc(wave: int) -> structs.Enemy_Kind {
 	return .Elite_Vanguard
 }
 
+// Area-uniform random point inside the annulus [min_dist, max_dist] around player_pos
 spawn_enemy_ring_pos :: proc(player_pos: [2]f32, min_dist, max_dist: f32) -> [2]f32 {
 	angle := rand.float32_range(0, math.TAU)
-	dist := rand.float32_range(min_dist, max_dist)
+	t := rand.float32()
+	dist := math.sqrt(min_dist * min_dist + t * (max_dist * max_dist - min_dist * min_dist))
 	return player_pos + [2]f32{math.cos(angle) * dist, math.sin(angle) * dist}
 }
 
-spawn_wave :: proc(state: ^structs.Game_State) {
-	// Keep the first couple of waves small (4 -> 6 -> 8 -> ...) so the player
-	// can focus on individual enemies, ramping gradually with later waves.
-	count := 4 + (state.wave - 1) * 2
-	if state.wave > 3 {
-		count += (state.wave - 3) * 2
+// Pick a well-spaced spawn position within [min_dist, max_dist] using best-candidate sampling
+// so newly spawned enemies spread out cleanly instead of clumping on top of each other.
+spawn_enemy_spread_pos :: proc(
+	state: ^structs.Game_State,
+	min_dist, max_dist, min_spacing: f32,
+) -> [2]f32 {
+	ATTEMPTS :: 16
+	min_spacing_sq := min_spacing * min_spacing
+
+	best_pos := spawn_enemy_ring_pos(state.player.pos, min_dist, max_dist)
+	best_clearance_sq: f32 = -1.0
+
+	for attempt in 0 ..< ATTEMPTS {
+		cand := best_pos if attempt == 0 else spawn_enemy_ring_pos(state.player.pos, min_dist, max_dist)
+
+		closest_sq: f32 = 1e30
+		for i in 0 ..< state.enemy_count {
+			d2 := linalg.length2(cand - state.enemies[i].pos)
+			if d2 < closest_sq {
+				closest_sq = d2
+			}
+		}
+
+		if closest_sq >= min_spacing_sq {
+			return cand
+		}
+		if closest_sq > best_clearance_sq {
+			best_clearance_sq = closest_sq
+			best_pos = cand
+		}
 	}
 
+	return best_pos
+}
+
+// Number of enemies spawned for a given wave (12 -> 18 -> 24 -> 32 -> 40 -> ...)
+wave_enemy_count :: proc(wave: int) -> int {
+	w := max(wave, 1)
+	count := 12 + (w - 1) * 6
+	if w > 3 {
+		count += (w - 3) * 2
+	}
+	return count
+}
+
+wave_spawn_max_dist :: proc(wave: int) -> f32 {
+	w := max(wave, 1)
+	return min(
+		f32(structs.WAVE_SPAWN_BASE_MAX_DIST) + f32(w - 1) * f32(structs.WAVE_SPAWN_MAX_DIST_STEP),
+		f32(structs.WAVE_SPAWN_MAX_DIST_CAP),
+	)
+}
+
+spawn_wave :: proc(state: ^structs.Game_State) {
+	count := wave_enemy_count(state.wave)
 	remaining := count
+	min_dist := f32(structs.WAVE_SPAWN_MIN_DIST)
+	max_dist := wave_spawn_max_dist(state.wave)
+	min_spacing := f32(structs.WAVE_SPAWN_MIN_SPACING)
 
 	// Spawn a Boss every 5th wave (scaling count gently on deep runs)
 	if state.wave >= structs.ENEMY_DEFS[.Boss].min_wave && state.wave % 5 == 0 {
 		boss_count := 1 + (state.wave - 5) / 10
 		for _ in 0 ..< boss_count {
-			entities.spawn_enemy(state, spawn_enemy_ring_pos(state.player.pos, 320, 480), .Boss)
+			pos := spawn_enemy_spread_pos(state, structs.WAVE_SPAWN_BOSS_MIN_DIST, max_dist, min_spacing)
+			entities.spawn_enemy(state, pos, .Boss)
 			remaining = max(remaining - 1, 0)
 		}
 	}
@@ -72,15 +126,35 @@ spawn_wave :: proc(state: ^structs.Game_State) {
 	for kind in structs.Enemy_Kind {
 		if kind == .Basic_Chaser || kind == .Boss do continue
 		if structs.ENEMY_DEFS[kind].min_wave == state.wave && remaining > 0 {
-			entities.spawn_enemy(state, spawn_enemy_ring_pos(state.player.pos, 260, 480), kind)
+			pos := spawn_enemy_spread_pos(state, min_dist, max_dist, min_spacing)
+			entities.spawn_enemy(state, pos, kind)
 			remaining -= 1
 		}
 	}
 
 	for _ in 0 ..< remaining {
 		kind := pick_enemy_kind_for_wave(state.wave)
-		entities.spawn_enemy(state, spawn_enemy_ring_pos(state.player.pos, 240, 480), kind)
+		pos := spawn_enemy_spread_pos(state, min_dist, max_dist, min_spacing)
+		entities.spawn_enemy(state, pos, kind)
 	}
+}
+
+// Advance inter-wave gap timer once all enemies are cleared and spawn the next wave when ready.
+// Returns true on the tick a new wave is spawned.
+update_wave_progression :: proc(state: ^structs.Game_State, dt: f32) -> bool {
+	if state.enemy_count > 0 {
+		state.spawn_timer = 0
+		return false
+	}
+
+	state.spawn_timer += dt
+	if state.spawn_timer >= structs.WAVE_GAP_DURATION {
+		state.spawn_timer = 0
+		state.wave += 1
+		spawn_wave(state)
+		return true
+	}
+	return false
 }
 
 reset_run :: proc(state: ^structs.Game_State) {
@@ -137,13 +211,6 @@ update_playing :: proc(state: ^structs.Game_State, dt: f32, camera: rl.Camera2D)
 		return
 	}
 
-	// 5. Wave Progression: when wave is cleared, spawn the next wave after a brief breather
-	if state.enemy_count == 0 {
-		state.spawn_timer += dt
-		if state.spawn_timer >= 1.0 {
-			state.spawn_timer = 0
-			state.wave += 1
-			spawn_wave(state)
-		}
-	}
+	// 5. Wave Progression: after clearing a wave, pause for WAVE_GAP_DURATION before spawning the next
+	update_wave_progression(state, dt)
 }

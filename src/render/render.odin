@@ -24,13 +24,16 @@ render_game :: proc(state: ^structs.Game_State, camera: rl.Camera2D) {
 		render_loadout_select(state)
 	case .Playing:
 		render_world(state, camera)
+		render_offscreen_enemy_indicators(state, camera)
 		render_hud(state)
 	case .Paused:
 		render_world(state, camera)
+		render_offscreen_enemy_indicators(state, camera)
 		render_hud(state)
 		render_pause(state)
 	case .Upgrade_Select:
 		render_world(state, camera)
+		render_offscreen_enemy_indicators(state, camera)
 		render_hud(state)
 		render_upgrade_select(state)
 	}
@@ -318,8 +321,134 @@ render_hud :: proc(state: ^structs.Game_State) {
 		rl.DrawRectangle(hp_bar_x, sh_y, i32(f32(hp_bar_w) * sh_ratio), 8, {90, 200, 255, 255})
 	}
 
+	// Inter-wave gap countdown banner when the current wave has been cleared
+	if state.enemy_count == 0 {
+		render_wave_gap_banner(state)
+	}
+
 	// Bottom Skill Bar Menu (Icons + Level + XP progress + Spec badge)
 	render_skill_bar(&state.player)
+}
+
+render_wave_gap_banner :: proc(state: ^structs.Game_State) {
+	remaining := max(f32(structs.WAVE_GAP_DURATION) - state.spawn_timer, f32(0.0))
+	progress := clamp(state.spawn_timer / f32(structs.WAVE_GAP_DURATION), f32(0.0), f32(1.0))
+
+	box_w: i32 = 340
+	box_h: i32 = 66
+	box_x := (structs.WINDOW_WIDTH - box_w) / 2
+	box_y: i32 = 68
+
+	rl.DrawRectangle(box_x, box_y, box_w, box_h, {14, 18, 26, 220})
+	rl.DrawRectangleLines(box_x, box_y, box_w, box_h, {80, 235, 145, 220})
+
+	draw_centered_text(fmt.ctprintf("WAVE %d CLEARED!", state.wave), box_y + 10, 22, {80, 235, 145, 255})
+	draw_centered_text(
+		fmt.ctprintf("Next Wave (%d) in %.1fs", state.wave + 1, remaining),
+		box_y + 36,
+		16,
+		rl.RAYWHITE,
+	)
+
+	// Countdown progress bar along the bottom edge of the banner
+	bar_x := box_x + 8
+	bar_y := box_y + box_h - 8
+	bar_w := box_w - 16
+	rl.DrawRectangle(bar_x, bar_y, bar_w, 4, {28, 36, 48, 255})
+	rl.DrawRectangle(bar_x, bar_y, i32(f32(bar_w) * progress), 4, {80, 235, 145, 255})
+}
+
+// Draw edge-of-screen directional arrows pointing toward off-screen enemies (closest 8 + any Boss)
+// so spread-out idle enemies are easy to track down without cluttering the viewport.
+render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl.Camera2D) {
+	if state.enemy_count == 0 do return
+
+	Indicator_Entry :: struct {
+		idx:     int,
+		dist_sq: f32,
+	}
+
+	MAX_NEAREST :: 8
+	nearest: [MAX_NEAREST]Indicator_Entry
+	nearest_count := 0
+
+	w := f32(structs.WINDOW_WIDTH)
+	h := f32(structs.WINDOW_HEIGHT)
+
+	draw_indicator :: proc(state: ^structs.Game_State, idx: int, sp: rl.Vector2, w, h: f32) {
+		center := [2]f32{w * 0.5, h * 0.5}
+		delta := [2]f32{sp.x - center.x, sp.y - center.y}
+		dist_sq := delta.x * delta.x + delta.y * delta.y
+		if dist_sq < 0.001 do return
+
+		dist := math.sqrt(dist_sq)
+		dir := delta / dist
+		perp := [2]f32{-dir.y, dir.x}
+
+		margin: f32 = 24.0
+		half_x := w * 0.5 - margin
+		half_y := h * 0.5 - margin
+
+		tx := half_x / max(math.abs(dir.x), 0.0001)
+		ty := half_y / max(math.abs(dir.y), 0.0001)
+		edge_pos := center + dir * min(tx, ty)
+
+		kind := state.enemies[idx].kind
+		color := enemy_base_color(kind)
+		is_boss := kind == .Boss
+		tip_len: f32 = 12.0 if is_boss else 8.0
+		half_w: f32 = 7.5 if is_boss else 5.0
+
+		tip := edge_pos + dir * tip_len
+		base := edge_pos - dir * (tip_len * 0.5)
+		left := base - perp * half_w
+		right := base + perp * half_w
+
+		rl.DrawTriangle({tip.x, tip.y}, {left.x, left.y}, {right.x, right.y}, color)
+		if is_boss {
+			rl.DrawTriangleLines({tip.x, tip.y}, {left.x, left.y}, {right.x, right.y}, rl.RAYWHITE)
+		}
+	}
+
+	for i in 0 ..< state.enemy_count {
+		pos := state.enemies[i].pos
+		rad := state.enemies[i].radius
+		sp := rl.GetWorldToScreen2D({pos.x, pos.y}, camera)
+		if sp.x >= -rad && sp.x <= w + rad && sp.y >= -rad && sp.y <= h + rad {
+			continue
+		}
+
+		if state.enemies[i].kind == .Boss {
+			draw_indicator(state, i, sp, w, h)
+			continue
+		}
+
+		diff := pos - state.player.pos
+		d2 := diff.x * diff.x + diff.y * diff.y
+
+		if nearest_count < MAX_NEAREST {
+			nearest[nearest_count] = {idx = i, dist_sq = d2}
+			nearest_count += 1
+		} else {
+			// Replace the furthest tracked entry if this enemy is closer
+			worst := 0
+			for j in 1 ..< MAX_NEAREST {
+				if nearest[j].dist_sq > nearest[worst].dist_sq {
+					worst = j
+				}
+			}
+			if d2 < nearest[worst].dist_sq {
+				nearest[worst] = {idx = i, dist_sq = d2}
+			}
+		}
+	}
+
+	for i in 0 ..< nearest_count {
+		idx := nearest[i].idx
+		pos := state.enemies[idx].pos
+		sp := rl.GetWorldToScreen2D({pos.x, pos.y}, camera)
+		draw_indicator(state, idx, sp, w, h)
+	}
 }
 
 category_color :: proc(cat: structs.Ability_Category) -> rl.Color {

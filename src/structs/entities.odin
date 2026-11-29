@@ -24,6 +24,7 @@ Enemy_Def :: struct {
 	radius:           f32,
 	xp_reward:        f32,
 	min_wave:         int,
+	aggro_range:      f32, // Max distance at which the enemy detects and moves toward the player
 	preferred_range:  f32, // > 0: ranged enemy tries to hold this distance
 	attack_range:     f32, // Max distance to fire ranged bolts
 	attack_cooldown:  f32, // Seconds between ranged attacks (0 = melee only)
@@ -43,6 +44,7 @@ ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
 		radius           = 10.0,
 		xp_reward        = 5.0,
 		min_wave         = 1,
+		aggro_range      = 380.0,
 	},
 	.Fast_Stalker = {
 		kind             = .Fast_Stalker,
@@ -55,6 +57,7 @@ ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
 		radius           = 9.5,
 		xp_reward        = 8.0,
 		min_wave         = 2,
+		aggro_range      = 440.0,
 	},
 	.Ranged_Shooter = {
 		kind             = .Ranged_Shooter,
@@ -67,6 +70,7 @@ ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
 		radius           = 11.5,
 		xp_reward        = 11.0,
 		min_wave         = 3,
+		aggro_range      = 440.0,
 		preferred_range  = 220.0,
 		attack_range     = 360.0,
 		attack_cooldown  = 2.1,
@@ -84,6 +88,7 @@ ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
 		radius           = 15.0,
 		xp_reward        = 18.0,
 		min_wave         = 4,
+		aggro_range      = 360.0,
 	},
 	.Elite_Vanguard = {
 		kind             = .Elite_Vanguard,
@@ -96,6 +101,7 @@ ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
 		radius           = 16.5,
 		xp_reward        = 30.0,
 		min_wave         = 6,
+		aggro_range      = 460.0,
 	},
 	.Boss = {
 		kind             = .Boss,
@@ -108,6 +114,7 @@ ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
 		radius           = 22.0,
 		xp_reward        = 60.0,
 		min_wave         = 5,
+		aggro_range      = 520.0,
 		attack_range     = 420.0,
 		attack_cooldown  = 2.6,
 		projectile_speed = 240.0,

@@ -107,20 +107,24 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 			dir_to_player = to_player / dist
 		}
 
+		in_aggro_range := def.aggro_range <= 0 || dist <= def.aggro_range
+
 		steer: [2]f32
-		if def.preferred_range > 0 {
-			// Ranged enemies approach until preferred range, and back off if the player closes in
-			if dist > def.preferred_range + 30.0 {
+		if in_aggro_range {
+			if def.preferred_range > 0 {
+				// Ranged enemies approach until preferred range, and back off if the player closes in
+				if dist > def.preferred_range + 30.0 {
+					steer = dir_to_player
+				} else if dist < def.preferred_range - 40.0 {
+					steer = -dir_to_player * 0.65
+				}
+			} else {
 				steer = dir_to_player
-			} else if dist < def.preferred_range - 40.0 {
-				steer = -dir_to_player * 0.65
 			}
-		} else {
-			steer = dir_to_player
 		}
 
-		// Ranged / Boss projectile attacks
-		if def.attack_cooldown > 0 && def.projectile_count > 0 {
+		// Ranged / Boss projectile attacks (only when the player is within aggro & attack range)
+		if in_aggro_range && def.attack_cooldown > 0 && def.projectile_count > 0 {
 			state.enemies[i].attack_timer -= dt
 			if state.enemies[i].attack_timer <= 0 && dist_sq > 0.001 && dist <= def.attack_range {
 				state.enemies[i].attack_timer = def.attack_cooldown

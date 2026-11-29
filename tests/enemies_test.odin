@@ -1,6 +1,7 @@
 package tests
 
 import "core:math"
+import "core:math/linalg"
 import "core:testing"
 import "../src/abilities"
 import "../src/entities"
@@ -245,4 +246,133 @@ test_wave_spawning_introduces_tiers_and_boss :: proc(t: ^testing.T) {
 	state.enemy_count = 0
 	states.spawn_wave(state)
 	testing.expect(t, has_kind(state, .Elite_Vanguard), "Expected Wave 6 to include Elite_Vanguard")
+}
+
+@(test)
+test_enemy_only_moves_toward_player_within_aggro_range :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	state.wave = 1
+	entities.init_player(&state.player)
+	state.player.pos = {0, 0}
+
+	chaser_def := structs.ENEMY_DEFS[.Basic_Chaser]
+	ranged_def := structs.ENEMY_DEFS[.Ranged_Shooter]
+	testing.expect(t, chaser_def.aggro_range > 0, "Expected Basic_Chaser to have positive aggro_range")
+	testing.expect(t, ranged_def.aggro_range >= ranged_def.attack_range, "Expected Ranged_Shooter aggro_range >= attack_range")
+
+	far_pos := [2]f32{chaser_def.aggro_range + 160.0, 0}
+	near_pos := [2]f32{chaser_def.aggro_range - 120.0, 0}
+	far_ranged_pos := [2]f32{0, ranged_def.aggro_range + 160.0}
+
+	entities.spawn_enemy(state, far_pos, .Basic_Chaser)
+	entities.spawn_enemy(state, near_pos, .Basic_Chaser)
+	entities.spawn_enemy(state, far_ranged_pos, .Ranged_Shooter)
+	state.enemies[2].attack_timer = 0.01
+
+	dt: f32 = 1.0 / 60.0
+	for _ in 0 ..< 30 {
+		entities.grid_rebuild(state)
+		entities.update_enemies(state, dt)
+	}
+
+	// Out-of-range chaser stays put
+	testing.expect_value(t, state.enemies[0].pos, far_pos)
+	testing.expect_value(t, state.enemies[0].vel, [2]f32{0, 0})
+
+	// In-range chaser moves closer to player
+	testing.expect(t, state.enemies[1].pos.x < near_pos.x - 10.0, "Expected in-range chaser to approach player")
+
+	// Out-of-range ranged shooter neither moves nor fires
+	testing.expect_value(t, state.enemies[2].pos, far_ranged_pos)
+	testing.expect_value(t, state.projectile_count, 0)
+
+	// Move player within aggro_range of the far chaser -> now it starts chasing
+	state.player.pos = {chaser_def.aggro_range + 60.0, 0}
+	for _ in 0 ..< 15 {
+		entities.grid_rebuild(state)
+		entities.update_enemies(state, dt)
+	}
+	testing.expect(t, state.enemies[0].pos.x < far_pos.x - 5.0, "Expected chaser to pursue once player enters aggro range")
+}
+
+@(test)
+test_wave_gap_delays_next_wave_spawn :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	entities.init_player(&state.player)
+	state.wave = 1
+	state.enemy_count = 0
+	state.spawn_timer = 0
+
+	// Halfway through the inter-wave gap: still wave 1 with no enemies
+	spawned := states.update_wave_progression(state, structs.WAVE_GAP_DURATION * 0.5)
+	testing.expect_value(t, spawned, false)
+	testing.expect_value(t, state.wave, 1)
+	testing.expect_value(t, state.enemy_count, 0)
+	testing.expect(t, state.spawn_timer > 0, "Expected wave gap timer to accumulate while cleared")
+
+	// Just before the gap finishes: still waiting
+	spawned = states.update_wave_progression(state, structs.WAVE_GAP_DURATION * 0.45)
+	testing.expect_value(t, spawned, false)
+	testing.expect_value(t, state.wave, 1)
+	testing.expect_value(t, state.enemy_count, 0)
+
+	// Completing the gap spawns Wave 2 and resets timer
+	spawned = states.update_wave_progression(state, structs.WAVE_GAP_DURATION * 0.1)
+	testing.expect_value(t, spawned, true)
+	testing.expect_value(t, state.wave, 2)
+	testing.expect_value(t, state.enemy_count, states.wave_enemy_count(2))
+	testing.expect_value(t, state.spawn_timer, f32(0.0))
+
+	// While enemies remain alive, progression does not advance and keeps timer reset
+	state.spawn_timer = 1.5
+	spawned = states.update_wave_progression(state, 1.0)
+	testing.expect_value(t, spawned, false)
+	testing.expect_value(t, state.wave, 2)
+	testing.expect_value(t, state.spawn_timer, f32(0.0))
+}
+
+@(test)
+test_wave_spawns_more_enemies_spread_out :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	entities.init_player(&state.player)
+	state.player.pos = {0, 0}
+
+	// Verify larger and strictly increasing wave counts
+	c1 := states.wave_enemy_count(1)
+	c2 := states.wave_enemy_count(2)
+	c3 := states.wave_enemy_count(3)
+	c5 := states.wave_enemy_count(5)
+	testing.expect(t, c1 >= 12, "Expected Wave 1 to have at least 12 enemies")
+	testing.expect(t, c2 > c1 && c3 > c2 && c5 > c3, "Expected enemy count to scale up per wave")
+
+	// Spawn Wave 2 and verify radial bounds and wide spread between enemies
+	state.wave = 2
+	state.enemy_count = 0
+	states.spawn_wave(state)
+	testing.expect_value(t, state.enemy_count, c2)
+
+	max_allowed := states.wave_spawn_max_dist(2)
+	max_seen_dist: f32 = 0
+	min_pair_dist: f32 = 1e30
+
+	for i in 0 ..< state.enemy_count {
+		d := linalg.distance(state.player.pos, state.enemies[i].pos)
+		testing.expect(t, d >= f32(structs.WAVE_SPAWN_MIN_DIST) - 0.01, "Expected enemy outside minimum spawn radius")
+		testing.expect(t, d <= max_allowed + 0.01, "Expected enemy inside maximum spawn radius")
+		if d > max_seen_dist do max_seen_dist = d
+
+		for j in i + 1 ..< state.enemy_count {
+			pd := linalg.distance(state.enemies[i].pos, state.enemies[j].pos)
+			if pd < min_pair_dist do min_pair_dist = pd
+		}
+	}
+
+	testing.expect(t, max_seen_dist > 600.0, "Expected wave enemies to spread well beyond the old 480px ring")
+	testing.expect(t, min_pair_dist >= f32(structs.WAVE_SPAWN_MIN_SPACING) - 0.01, "Expected enemies to respect minimum spacing")
 }
