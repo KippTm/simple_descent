@@ -856,13 +856,15 @@ render_projectiles_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		switch proj.kind {
 		case .Bolt:
 			col, specialized, power := ability_vfx_style(&state.player, proj.ability_slot)
-			flicker := 0.88 + 0.12 * math.sin(t * 28.0 + f32(i) * 3.1)
+			flicker := 0.88 + 0.08 * math.sin(t * 22.0 + f32(i) * 3.1) + 0.04 * math.sin(t * 37.0 + f32(i) * 1.7)
 			speed_sq := vel.x * vel.x + vel.y * vel.y
 			has_dir := speed_sq > 1.0
 			dir := (vel / math.sqrt(speed_sq)) if has_dir else [2]f32{1, 0}
 
 			if specialized {
-				draw_radial_bleed(r, pos, rad * 8.8 * min(power, 1.4) * flicker, col, 0.56)
+				// Wide candle-like illumination pool + bright elemental core
+				draw_radial_bleed(r, pos, rad * 14.5 * min(power, 1.35) * flicker, col, 0.34)
+				draw_radial_bleed(r, pos, rad * 6.5 * min(power, 1.35) * flicker, col, 0.48)
 				if has_dir {
 					tail := pos - dir * (18.0 + 4.0 * flicker)
 					spark := pos - dir * (10.0 + 5.0 * math.sin(t * 34.0 + f32(i)))
@@ -871,45 +873,53 @@ render_projectiles_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 				}
 				rl.DrawCircleV({pos.x, pos.y}, rad * 1.15, col)
 			} else {
-				// Subtle lively silver shimmer even at Lv.1 (grows brighter & softly tinted as it levels up)
-				mild := max(power, 0.18)
-				draw_radial_bleed(r, pos, rad * (4.0 + 3.2 * mild) * flicker, col, 0.40 * mild)
+				// Candle-like silver light brightening nearby ground (neutral at Lv.1, gently tinted as it levels up)
+				mild := max(power, 0.24)
+				draw_radial_bleed(r, pos, rad * (11.5 + 4.0 * mild) * flicker, col, 0.32 * (0.80 + 0.70 * mild))
+				draw_radial_bleed(r, pos, rad * (4.5 + 2.0 * mild) * flicker, col, 0.28 * mild)
 				if has_dir {
 					tail := pos - dir * (12.0 + 3.0 * flicker)
-					rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.05, {col.r, col.g, col.b, u8(clamp(150.0 * mild, 30.0, 145.0))})
+					rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.05, {col.r, col.g, col.b, u8(clamp(145.0 * mild, 34.0, 145.0))})
 				}
-				rl.DrawCircleV({pos.x, pos.y}, rad * 0.95, {col.r, col.g, col.b, u8(clamp(165.0 * mild, 36.0, 150.0))})
+				rl.DrawCircleV({pos.x, pos.y}, rad * 0.95, {col.r, col.g, col.b, u8(clamp(160.0 * mild, 42.0, 150.0))})
 			}
 
 		case .Returning_Knife:
 			col, specialized, power := ability_vfx_style(&state.player, proj.ability_slot)
 			if specialized {
-				draw_radial_bleed(r, pos, 36.0 * min(power, 1.5), col, 0.50)
+				draw_radial_bleed(r, pos, 46.0 * min(power, 1.4), col, 0.32)
+				draw_radial_bleed(r, pos, 24.0 * min(power, 1.4), col, 0.44)
 				angle := math.atan2(vel.y, vel.x)
 				dir := [2]f32{math.cos(angle), math.sin(angle)}
 				tail := pos - dir * 13.0
 				tip := pos + dir * 10.0
 				rl.DrawLineEx({tail.x, tail.y}, {tip.x, tip.y}, 4.5, col)
-			} else if power > 0.001 {
-				draw_radial_bleed(r, pos, 18.0 + 14.0 * power, col, 0.45 * power)
+			} else {
+				mild := max(power, 0.18)
+				draw_radial_bleed(r, pos, 26.0 + 14.0 * mild, col, 0.28 * (0.75 + 0.85 * mild))
 			}
 
 		case .Mana_Orb:
 			col, specialized, power := ability_vfx_style(&state.player, proj.ability_slot)
 			aura := proj.aura_radius
-			pulse := 0.85 + 0.15 * math.sin(t * 10.0 + f32(i))
+			pulse := 0.88 + 0.08 * math.sin(t * 10.0 + f32(i)) + 0.04 * math.sin(t * 19.0 + f32(i) * 2.3)
 			if specialized {
-				draw_radial_bleed(r, pos, aura * 1.25 * pulse, col, 0.58 * min(power, 1.4))
+				draw_radial_bleed(r, pos, aura * 1.55 * pulse, col, 0.34)
+				draw_radial_bleed(r, pos, aura * 1.05 * pulse, col, 0.48 * min(power, 1.35))
 				rl.DrawCircleLinesV({pos.x, pos.y}, aura, {col.r, col.g, col.b, 165})
 				rl.DrawCircleV({pos.x, pos.y}, rad * 1.2, col)
-			} else if power > 0.001 {
-				draw_radial_bleed(r, pos, aura * 0.85 * pulse, col, 0.40 * power)
-				rl.DrawCircleLinesV({pos.x, pos.y}, aura, {col.r, col.g, col.b, u8(clamp(140.0 * power, 28.0, 115.0))})
+			} else {
+				mild := max(power, 0.24)
+				draw_radial_bleed(r, pos, aura * 1.35 * pulse, col, 0.34 * (0.78 + 0.75 * mild))
+				draw_radial_bleed(r, pos, rad * 4.5 * pulse, col, 0.26 * mild)
+				rl.DrawCircleLinesV({pos.x, pos.y}, aura, {col.r, col.g, col.b, u8(clamp(135.0 * mild, 32.0, 115.0))})
 			}
 
 		case .Enemy_Bolt:
-			flicker := 0.85 + 0.15 * math.sin(t * 26.0 + f32(i) * 3.7)
-			draw_radial_bleed(r, pos, rad * 8.2 * flicker, BOSS_CHROMATIC_COLOR, 0.66)
+			flicker := 0.86 + 0.09 * math.sin(t * 24.0 + f32(i) * 3.7) + 0.05 * math.sin(t * 39.0 + f32(i) * 1.3)
+			// Wide eerie crimson candlelight pool + bright menacing core
+			draw_radial_bleed(r, pos, rad * 14.0 * flicker, BOSS_CHROMATIC_COLOR, 0.38)
+			draw_radial_bleed(r, pos, rad * 6.5 * flicker, BOSS_CHROMATIC_COLOR, 0.56)
 			speed_sq := vel.x * vel.x + vel.y * vel.y
 			if speed_sq > 1.0 {
 				dir := vel / math.sqrt(speed_sq)
@@ -928,8 +938,9 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 	player := &state.player
 	p_pos := player.pos
 	p_rad := player.radius
+	t := state.run_timer
 
-	// Sweep arc trail & ground glow (mild silver-steel glow from Lv.1; intensifies on level-up; chromatic when specialized)
+	// Sweep arc trail & candle-like flash illuminating surrounding stone from Lv.1
 	if player.melee_swing_timer > 0 {
 		col, specialized, power := ability_vfx_style(player, player.melee_swing_slot)
 		progress := 1.0 - (player.melee_swing_timer / structs.MELEE_SWING_VISUAL_DUR)
@@ -948,18 +959,18 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		}
 		bleed_center := p_pos + player.melee_swing_dir * (swing_range * 0.55)
 		if specialized {
-			draw_radial_bleed(r, bleed_center, swing_range * 1.35, col, 0.65 * fade * min(power, 1.4))
+			draw_radial_bleed(r, bleed_center, swing_range * 1.45, col, 0.65 * fade * min(power, 1.4))
 			rl.DrawCircleSector({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(125.0 * fade)})
 			rl.DrawCircleSectorLines({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(230.0 * fade)})
 		} else {
-			mild := max(power, 0.24)
-			draw_radial_bleed(r, bleed_center, swing_range * 0.85, col, 0.36 * fade * mild)
-			draw_radial_bleed(r, blade_tip, 28.0 + 14.0 * mild, col, 0.48 * fade * mild)
-			rl.DrawCircleSectorLines({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(clamp(165.0 * fade * mild, 36.0, 130.0))})
+			mild := max(power, 0.28)
+			draw_radial_bleed(r, bleed_center, swing_range * 1.15, col, 0.34 * fade * (0.78 + 0.70 * mild))
+			draw_radial_bleed(r, blade_tip, 38.0 + 14.0 * mild, col, 0.40 * fade * (0.78 + 0.70 * mild))
+			rl.DrawCircleSectorLines({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(clamp(160.0 * fade * mild, 40.0, 130.0))})
 		}
 	}
 
-	// Stab deep thrust glow & tip gleam (mild glow from Lv.1)
+	// Stab deep thrust glow & tip light (mild candlelight flash from Lv.1)
 	if player.stab_visual_timer > 0 {
 		col, specialized, power := ability_vfx_style(player, player.stab_slot)
 		fade := clamp(player.stab_visual_timer / structs.STAB_VISUAL_DUR, f32(0.0), f32(1.0))
@@ -967,33 +978,33 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		tip := p_pos + player.stab_dir * player.stab_range
 		mid := p_pos + player.stab_dir * (player.stab_range * 0.6)
 		if specialized {
-			draw_radial_bleed(r, mid, player.stab_range * 0.75, col, 0.55 * fade * min(power, 1.4))
-			draw_radial_bleed(r, tip, 48.0, col, 0.70 * fade)
+			draw_radial_bleed(r, mid, player.stab_range * 0.85, col, 0.55 * fade * min(power, 1.4))
+			draw_radial_bleed(r, tip, 54.0, col, 0.70 * fade)
 			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 7.0, {col.r, col.g, col.b, u8(190.0 * fade)})
 		} else {
-			mild := max(power, 0.26)
-			draw_radial_bleed(r, mid, player.stab_range * 0.45, col, 0.28 * fade * mild)
-			draw_radial_bleed(r, tip, 26.0 + 14.0 * mild, col, 0.48 * fade * mild)
-			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 4.5, {col.r, col.g, col.b, u8(clamp(160.0 * fade * mild, 36.0, 125.0))})
+			mild := max(power, 0.28)
+			draw_radial_bleed(r, mid, player.stab_range * 0.72, col, 0.30 * fade * (0.78 + 0.70 * mild))
+			draw_radial_bleed(r, tip, 38.0 + 14.0 * mild, col, 0.42 * fade * (0.78 + 0.70 * mild))
+			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 4.5, {col.r, col.g, col.b, u8(clamp(160.0 * fade * mild, 40.0, 125.0))})
 		}
 	}
 
-	// Lunge kinetic burst (mild glow from Lv.1)
+	// Lunge kinetic burst (mild candlelight flash from Lv.1)
 	if player.lunge_timer > 0 {
 		col, specialized, power := ability_vfx_style(player, player.lunge_slot)
 		start := p_pos + player.lunge_dir * (p_rad + 2.0)
 		tip := p_pos + player.lunge_dir * player.lunge_range
 		if specialized {
-			draw_radial_bleed(r, tip, 64.0, col, 0.65 * min(power, 1.4))
+			draw_radial_bleed(r, tip, 68.0, col, 0.65 * min(power, 1.4))
 			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 10.0, {col.r, col.g, col.b, 195})
 		} else {
-			mild := max(power, 0.26)
-			draw_radial_bleed(r, tip, 30.0 + 14.0 * mild, col, 0.44 * mild)
-			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 6.0, {col.r, col.g, col.b, u8(clamp(160.0 * mild, 36.0, 125.0))})
+			mild := max(power, 0.28)
+			draw_radial_bleed(r, tip, 44.0 + 14.0 * mild, col, 0.38 * (0.78 + 0.70 * mild))
+			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 6.0, {col.r, col.g, col.b, u8(clamp(160.0 * mild, 40.0, 125.0))})
 		}
 	}
 
-	// Mana Nova 360-degree shockwave (4-color at Lv.1, silver shimmer on level-up, chromatic blast when specialized)
+	// Mana Nova 360-degree shockwave (soft silver light ring at Lv.1, tinted silver on level-up, chromatic blast when specialized)
 	if player.nova_visual_timer > 0 {
 		col, specialized, power := ability_vfx_style(player, player.nova_slot)
 		progress := 1.0 - (player.nova_visual_timer / structs.NOVA_VISUAL_DUR)
@@ -1001,42 +1012,46 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		cur_rad := player.nova_visual_radius * (0.25 + 0.75 * progress)
 
 		if specialized {
-			draw_radial_bleed(r, player.nova_visual_pos, cur_rad * 1.45, col, 0.90 * fade * min(power, 1.3))
+			draw_radial_bleed(r, player.nova_visual_pos, cur_rad * 1.50, col, 0.90 * fade * min(power, 1.3))
 			rl.DrawCircleV({player.nova_visual_pos.x, player.nova_visual_pos.y}, cur_rad, {col.r, col.g, col.b, u8(65.0 * fade)})
 			rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, cur_rad, {col.r, col.g, col.b, u8(240.0 * fade)})
 			rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, max(cur_rad - 4.0, 1.0), {255, 240, 255, u8(210.0 * fade)})
-		} else if power > 0.001 {
-			draw_radial_bleed(r, player.nova_visual_pos, cur_rad * 1.1, col, 0.48 * fade * power)
-			rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, cur_rad, {col.r, col.g, col.b, u8(clamp(185.0 * fade * power, 28.0, 135.0))})
+		} else {
+			mild := max(power, 0.26)
+			draw_radial_bleed(r, player.nova_visual_pos, cur_rad * 1.28, col, 0.42 * fade * (0.78 + 0.75 * mild))
+			rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, cur_rad, {col.r, col.g, col.b, u8(clamp(180.0 * fade * mild, 36.0, 135.0))})
 		}
 	}
 
-	// Mana Shield dome (4-color at Lv.1, silver shimmer on level-up, chromatic barrier when specialized)
+	// Mana Shield dome (gentle lantern light at Lv.1, silver shimmer on level-up, chromatic barrier when specialized)
 	if player.shield_timer > 0 && player.shield_hp > 0 {
 		col, specialized, power := ability_vfx_style(player, player.shield_slot)
+		flicker := 0.92 + 0.08 * math.sin(t * 14.0)
 		if specialized {
-			draw_radial_bleed(r, p_pos, p_rad * 4.8, col, 0.44)
+			draw_radial_bleed(r, p_pos, p_rad * 5.4 * flicker, col, 0.44)
 			rl.DrawCircleV({p_pos.x, p_pos.y}, p_rad + 9.0, {col.r, col.g, col.b, 75})
 			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 9.0, {col.r, col.g, col.b, 235})
-		} else if power > 0.001 {
-			draw_radial_bleed(r, p_pos, p_rad * 3.2, col, 0.36 * power)
-			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 9.0, {col.r, col.g, col.b, u8(clamp(175.0 * power, 28.0, 135.0))})
+		} else {
+			mild := max(power, 0.24)
+			draw_radial_bleed(r, p_pos, p_rad * 4.4 * flicker, col, 0.30 * (0.78 + 0.75 * mild))
+			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 9.0, {col.r, col.g, col.b, u8(clamp(170.0 * mild, 36.0, 135.0))})
 		}
 	}
 
-	// Reflect parry window (4-color at Lv.1, silver glint on level-up, chromatic ring when specialized)
+	// Reflect parry window (brief bright lantern flash at Lv.1, chromatic ring when specialized)
 	if player.reflect_timer > 0 {
 		col, specialized, power := ability_vfx_style(player, player.reflect_slot)
 		if specialized {
-			draw_radial_bleed(r, p_pos, p_rad * 4.5, col, 0.55)
+			draw_radial_bleed(r, p_pos, p_rad * 5.0, col, 0.55)
 			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 12.0, {col.r, col.g, col.b, 245})
-		} else if power > 0.001 {
-			draw_radial_bleed(r, p_pos, p_rad * 3.1, col, 0.40 * power)
-			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 12.0, {col.r, col.g, col.b, u8(clamp(180.0 * power, 28.0, 135.0))})
+		} else {
+			mild := max(power, 0.26)
+			draw_radial_bleed(r, p_pos, p_rad * 4.2, col, 0.34 * (0.78 + 0.75 * mild))
+			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 12.0, {col.r, col.g, col.b, u8(clamp(175.0 * mild, 36.0, 135.0))})
 		}
 	}
 
-	// Mend aura (stays strictly 4-color at Lv.1; soft silver-sage shimmer as it levels up)
+	// Mend aura (soft pulsing candlelight around caster; shifts toward silver-sage as it levels up)
 	if player.mend_timer > 0 {
 		mend_slot := -1
 		for s in 0 ..< player.ability_count {
@@ -1046,36 +1061,39 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 			}
 		}
 		col, specialized, power := ability_vfx_style(player, mend_slot)
-		pulse := 0.85 + 0.15 * math.sin(state.run_timer * 7.0)
+		pulse := 0.88 + 0.12 * math.sin(t * 7.0)
 		if specialized {
-			draw_radial_bleed(r, p_pos, p_rad * 4.2 * pulse, col, 0.36)
+			draw_radial_bleed(r, p_pos, p_rad * 4.6 * pulse, col, 0.36)
 			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 7.0, {col.r, col.g, col.b, 175})
-		} else if power > 0.001 {
-			draw_radial_bleed(r, p_pos, p_rad * 3.0 * pulse, col, 0.34 * power)
-			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 7.0, {col.r, col.g, col.b, u8(clamp(155.0 * power, 25.0, 120.0))})
+		} else {
+			mild := max(power, 0.22)
+			draw_radial_bleed(r, p_pos, p_rad * 3.8 * pulse, col, 0.28 * (0.75 + 0.75 * mild))
+			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 7.0, {col.r, col.g, col.b, u8(clamp(150.0 * mild, 30.0, 120.0))})
 		}
 	}
 
-	// Haste aura (4-color at Lv.1, silver-gold shimmer on level-up, chromatic aura when specialized)
+	// Haste aura (gentle light at Lv.1, silver-gold shimmer on level-up, chromatic aura when specialized)
 	if player.haste_timer > 0 {
 		col, specialized, power := ability_vfx_style(player, player.haste_slot)
 		if specialized {
-			draw_radial_bleed(r, p_pos, p_rad * 3.8, col, 0.36)
+			draw_radial_bleed(r, p_pos, p_rad * 4.4, col, 0.36)
 			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 5.0, {col.r, col.g, col.b, 185})
-		} else if power > 0.001 {
-			draw_radial_bleed(r, p_pos, p_rad * 2.8, col, 0.34 * power)
-			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 5.0, {col.r, col.g, col.b, u8(clamp(155.0 * power, 25.0, 120.0))})
+		} else {
+			mild := max(power, 0.20)
+			draw_radial_bleed(r, p_pos, p_rad * 3.5, col, 0.26 * (0.75 + 0.75 * mild))
+			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 5.0, {col.r, col.g, col.b, u8(clamp(150.0 * mild, 28.0, 120.0))})
 		}
 	}
 
-	// Dash phantom wake (4-color at Lv.1, faint silver streak on level-up, chromatic burst when specialized)
+	// Dash phantom wake (subtle flash at Lv.1, faint silver streak on level-up, chromatic burst when specialized)
 	if player.dash_timer > 0 {
 		wake := p_pos - player.dash_dir * 20.0
 		col, specialized, power := ability_vfx_style(player, player.dash_slot)
 		if specialized {
-			draw_radial_bleed(r, wake, 38.0, col, 0.50)
-		} else if power > 0.001 {
-			draw_radial_bleed(r, wake, 26.0, col, 0.36 * power)
+			draw_radial_bleed(r, wake, 44.0, col, 0.50)
+		} else {
+			mild := max(power, 0.20)
+			draw_radial_bleed(r, wake, 34.0, col, 0.28 * (0.75 + 0.75 * mild))
 		}
 	}
 }

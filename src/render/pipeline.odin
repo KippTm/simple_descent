@@ -106,9 +106,9 @@ generate_radial_glow_texture :: proc() -> rl.Texture2D {
 			dy := (f32(y) + 0.5 - half) / half
 			dist := math.sqrt(dx * dx + dy * dy)
 			if dist < 1.0 {
-				// Smooth quadratic-plus falloff that hits exact 0 at the circle boundary
+				// Smooth candle-like radial light falloff (broad gentle penumbra, bright core, exact 0 at rim)
 				t := 1.0 - dist
-				falloff := t * t * (0.65 + 0.35 * t)
+				falloff := t * t * (0.85 + 0.15 * t)
 				a := u8(clamp(falloff * 255.0, f32(0.0), f32(255.0)))
 				rl.ImageDrawPixel(&img, i32(x), i32(y), {255, 255, 255, a})
 			}
