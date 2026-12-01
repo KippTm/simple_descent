@@ -568,6 +568,7 @@ test_mana_costs_regen_and_gating :: proc(t: ^testing.T) {
 	defer free(state)
 
 	entities.init_player(&state.player, {.Mana_Bolt, .Mend, .Sweep})
+	entities.grid_rebuild(state)
 	testing.expect_value(t, state.player.mana, f32(structs.PLAYER_BASE_MAX_MANA))
 	testing.expect_value(t, state.player.max_mana, f32(structs.PLAYER_BASE_MAX_MANA))
 

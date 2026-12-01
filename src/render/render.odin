@@ -1212,8 +1212,8 @@ render_hud :: proc(state: ^structs.Game_State, theme: Layer_Theme) {
 		state.wave,
 		wave_mult,
 		wave_left,
-		state.kill_count,
-		state.kill_quota,
+		state.wave_kills,
+		state.wave_enemy_total,
 		rl.GetFPS(),
 	)
 	stats_w := rl.MeasureText(stats_text, 18)

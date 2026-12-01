@@ -136,8 +136,12 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 				}
 				abilities.grant_ability_xp(&state.player.abilities[killer_slot], xp_reward)
 			}
+			was_guardian := state.enemies[i].is_spire_guardian
 			remove_enemy(state, i)
 			state.kill_count += 1
+			if !was_guardian {
+				state.wave_kills += 1
+			}
 			continue
 		}
 

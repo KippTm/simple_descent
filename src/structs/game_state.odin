@@ -63,6 +63,8 @@ Game_State :: struct {
 	stage:                  int,
 	wave:                   int,
 	last_healed_wave:       int,
+	wave_kills:             int,
+	wave_enemy_total:       int,
 	kill_count:             int,
 	kill_quota:             int,
 	spawn_timer:            f32,

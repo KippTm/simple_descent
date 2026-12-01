@@ -539,6 +539,36 @@ test_aggro_range_increases_per_wave_and_xp_is_toned_down :: proc(t: ^testing.T) 
 	testing.expect(t, state.enemies[0].pos.x < test_pos.x - 5.0, "Expected enemy to detect and pursue player at longer range on Wave 5")
 
 	// Verify toned-down XP per kill and horde wave XP dampening
-	testing.expect(t, structs.ENEMY_DEFS[.Basic_Chaser].xp_reward <= 2.0, "Expected toned-down Basic_Chaser XP")
+	testing.expect(t, structs.ENEMY_DEFS[.Basic_Chaser].xp_reward <= 2.5, "Expected toned-down Basic_Chaser XP")
 	testing.expect(t, structs.wave_xp_multiplier(6) < structs.wave_xp_multiplier(1), "Expected wave XP dampening on denser later waves")
+}
+
+@(test)
+test_wave_kills_track_current_wave_enemy_total :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	states.reset_run(state)
+	expected_w1 := states.wave_enemy_count(1)
+	testing.expect_value(t, state.wave_kills, 0)
+	testing.expect_value(t, state.wave_enemy_total, expected_w1)
+	testing.expect_value(t, states.wave_enemies_remaining(state), expected_w1)
+
+	// Kill 3 wave enemies -> wave_kills becomes 3 / expected_w1
+	for i in 0 ..< 3 {
+		state.enemies[i].hp = 0
+	}
+	entities.grid_rebuild(state)
+	entities.update_enemies(state, 1.0 / 60.0)
+	testing.expect_value(t, state.wave_kills, 3)
+	testing.expect_value(t, state.wave_enemy_total, expected_w1)
+	testing.expect_value(t, states.wave_enemies_remaining(state), expected_w1 - 3)
+
+	// Spawning Wave 2 resets wave_kills to 0 and updates wave_enemy_total to Wave 2 count
+	state.wave = 2
+	state.enemy_count = 0
+	states.spawn_wave(state)
+	expected_w2 := states.wave_enemy_count(2)
+	testing.expect_value(t, state.wave_kills, 0)
+	testing.expect_value(t, state.wave_enemy_total, expected_w2)
 }

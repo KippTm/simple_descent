@@ -342,6 +342,11 @@ spawn_wave :: proc(state: ^structs.Game_State) {
 		}
 	}
 
+	wave_total := wave_enemies_remaining(state)
+	state.wave_kills = 0
+	state.wave_enemy_total = wave_total
+	state.kill_quota = wave_total
+
 	// From Wave 5 onward on Layer 1, spawn searchable Basic Element Spires (Fire, Water, Earth, Wind)
 	maybe_spawn_wave_spire(state)
 }
@@ -390,8 +395,10 @@ reset_run :: proc(state: ^structs.Game_State) {
 	state.stage = 1
 	state.wave = 1
 	state.last_healed_wave = 0
+	state.wave_kills = 0
+	state.wave_enemy_total = 0
 	state.kill_count = 0
-	state.kill_quota = 40
+	state.kill_quota = 0
 	state.spawn_timer = 0
 	state.enemy_count = 0
 	state.projectile_count = 0
@@ -418,7 +425,11 @@ update_playing :: proc(state: ^structs.Game_State, dt: f32, camera: rl.Camera2D)
 	if rl.IsKeyDown(.SPACE) {
 		for _ in 0 ..< 100 {
 			kind := pick_enemy_kind_for_wave(state.wave)
+			prev_count := state.enemy_count
 			entities.spawn_enemy(state, spawn_enemy_ring_pos(state.player.pos, 400, 750), kind)
+			if state.enemy_count > prev_count {
+				state.wave_enemy_total += 1
+			}
 		}
 	}
 
