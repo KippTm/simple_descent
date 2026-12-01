@@ -14,8 +14,9 @@ MANA_BOLT_DEF :: structs.Ability_Def {
 	short_desc      = "Fires a fast, unaspected bolt toward your cursor.",
 	category        = .Magical,
 	cooldown_time   = 0.65,
-	default_focus   = .Damage,
-	allowed_focuses = {.Damage, .Range, .Projectiles},
+	default_focus          = .Damage,
+	allowed_focuses        = {.Damage, .Range, .Projectiles},
+	accepts_basic_elements = true,
 }
 
 MANA_BOLT_BASE_DAMAGE :: 15.0

@@ -37,34 +37,32 @@ This roadmap outlines the implementation milestones for **Project Descent**, gro
 
 ---
 
-## Phase 2: Specializations & Status Effects
-**Goal:** Make specializations (`Blood`, `Ice`, `Fire`, `Storm`) mechanically distinct and data-driven.
+## Phase 2: Layer 1 Basic Element Specializations & Status Effects
+**Goal:** Make Layer 1's four basic element specializations (`Fire`, `Water`, `Earth`, `Wind`) mechanically distinct and data-driven (reserving other specializations such as `Blood`, `Ice`, `Storm` for Layer 2+).
 
 - **Deliverables:**
-  1. **Status Effect System:**
-     - Add status timers/stacks to the `#soa` enemy pool (burn DoT, ice slow, storm chain/arc, blood lifesteal).
-  2. **Specialization Scaling:**
-     - Hook `apply_ability_hit` so effect magnitude scales with both **specialization tier** and **ability level**.
+  1. **Status Effect & Ground Hazard System:**
+     - Add status timers (`Burn`, `Slow`, `Crush`) to the `#soa` enemy pool and a zero-allocation `#soa` `Ground_Hazard` pool for elemental trails, pools, seismic slams, and wind gusts.
+  2. **Specialization Eligibility & Creative Utility Scaling:**
+     - Allow almost all abilities (11 of 12, including `Reflect`) to take Layer 1 basic elements while leaving `Mend` unable to take any specialization on Layer 1, with creative defensive/utility evolutions (e.g., Fire Dash leaves a burning fire trail, Water Dash leaves slowing pools, Earth Dash slams on takeoff/landing, Wind Dash surges with gale gusts; elemental Reflect parry bursts & infused bolts, Haste wakes/pulses, and Mana Shield retaliation/fortify — see [specializations.md](specializations.md)).
      - Enforce the single-slot rule and level-cost trade-off in `grant_specialization` (first is free at tier 1; deepening or overwriting costs levels equal to tiers gained).
   3. **Visual Readability:**
-     - Distinct projectile/hit tints and enemy status indicators (e.g., blue tint for slowed, orange particles/flash for burn).
-- **Done When:** Each of the 4 specialization types visibly and mechanically alters how any of the 3 abilities behaves.
+     - Distinct chromatic hues and environmental hue-bleed via the multi-pass 4-color + VFX pipeline ([art.md](art.md)).
+- **Done When:** Each of the 4 Layer 1 basic elements visibly and mechanically alters eligible physical, magical, and utility abilities.
 
 ---
 
-## Phase 3: Monuments & Risk/Reward Exploration
-**Goal:** Turn the empty arena into an interactive map with Risk vs. Reward decisions.
+## Phase 3: Element Spires, Guardians & Risk/Reward Exploration
+**Goal:** Turn the open arena into an exploration-driven map with guarded Spires and Risk vs. Reward decisions.
 
 - **Deliverables:**
-  1. **Monument Entity Pool & Spawning:**
-     - Procedurally place Monuments across the open 2D arena away from the player's spawn.
-  2. **Three Monument Trigger Types:**
-     - *Proximity:* Stand in radius for $N$ seconds $\rightarrow$ +1 tier.
-     - *Sacrifice:* Instant interaction for a cost (e.g., 30% current HP for Blood, temporary slow for Ice) $\rightarrow$ +1 tier.
-     - *Skill-Check / Chance:* Trigger a timed mini-challenge (dodge sequence or mini-horde) $\rightarrow$ +2 tiers or unlock a 4th/5th/6th ability slot.
-  3. **Interaction UI:**
-     - Clear world-space prompts showing cost, target ability, and specialization type.
-- **Done When:** All 3 monument types spawn, can be interacted with mid-combat, and grant specializations or new abilities.
+  1. **Layer 1 Basic Element Spires (Wave 5+):**
+     - Spawn **only** `Fire`, `Water`, `Earth`, and `Wind` spires on Layer 1, never earlier than Wave 5, placed far out so the player must search the ruins to find them. (Layer 2+ may introduce different spire pools.)
+  2. **Specialized Spire Guardians:**
+     - Each Spire is sealed and defended by a significantly tougher Elemental Spire Guardian wielding that Spire's element in combat; defeating it unlocks the Spire.
+  3. **Spire Infusion UI & Future Monument Types:**
+     - World-space prompts (`[E]`) and an infusion overlay displaying eligibility, element effects, and level cost; extensible to Proximity, Sacrifice, and Skill-Check monuments on deeper layers.
+- **Done When:** Layer 1 basic element spires spawn from Wave 5+, must be searched for and unlocked by defeating their Guardian, and infuse eligible abilities.
 
 ---
 

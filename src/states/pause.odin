@@ -7,7 +7,7 @@ import "../structs"
 // Pause Menu State
 // -----------------------------------------------------------------------------
 
-PAUSE_OPTION_COUNT :: 3
+PAUSE_OPTION_COUNT :: 4
 
 update_pause :: proc(state: ^structs.Game_State) {
 	if rl.IsKeyPressed(.ESCAPE) || rl.IsKeyPressed(.P) {
@@ -26,10 +26,12 @@ update_pause :: proc(state: ^structs.Game_State) {
 		switch state.pause_selection {
 		case 0: // Resume
 			change_state(state, .Playing)
-		case 1: // Restart Run
+		case 1: // Settings
+			open_settings(state, .Paused)
+		case 2: // Restart Run
 			reset_run(state)
 			change_state(state, .Playing)
-		case 2: // Main Menu
+		case 3: // Main Menu
 			change_state(state, .Menu)
 		}
 	}

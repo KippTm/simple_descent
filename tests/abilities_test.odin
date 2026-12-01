@@ -373,3 +373,181 @@ test_mend_heals_slowly_over_time :: proc(t: ^testing.T) {
 	state.player.hp = min(state.player.max_hp, state.player.hp + state.player.mend_hps * heal_dt)
 	testing.expect_value(t, state.player.hp, f32(54.0))
 }
+
+@(test)
+test_basic_element_eligibility_and_exclusions :: proc(t: ^testing.T) {
+	eligible_count := 0
+	excluded_count := 0
+
+	for id in abilities.SELECTABLE_ABILITIES {
+		can_fire := abilities.can_accept_specialization(id, .Fire)
+		can_water := abilities.can_accept_specialization(id, .Water)
+		can_earth := abilities.can_accept_specialization(id, .Earth)
+		can_wind := abilities.can_accept_specialization(id, .Wind)
+		testing.expect_value(t, can_fire, can_water)
+		testing.expect_value(t, can_fire, can_earth)
+		testing.expect_value(t, can_fire, can_wind)
+
+		if can_fire {
+			eligible_count += 1
+		} else {
+			excluded_count += 1
+		}
+	}
+
+	// All abilities except Mend (11 of 12, including Reflect) accept Layer 1 basic elements
+	testing.expect_value(t, eligible_count, 11)
+	testing.expect_value(t, excluded_count, 1)
+	testing.expect_value(t, abilities.can_accept_specialization(.Reflect, .Fire), true)
+	testing.expect_value(t, abilities.can_accept_specialization(.Reflect, .Water), true)
+	testing.expect_value(t, abilities.can_accept_specialization(.Reflect, .Earth), true)
+	testing.expect_value(t, abilities.can_accept_specialization(.Reflect, .Wind), true)
+	testing.expect_value(t, abilities.can_accept_specialization(.Mend, .Fire), false)
+	testing.expect_value(t, abilities.can_accept_specialization(.Mend, .Water), false)
+	testing.expect_value(t, abilities.can_accept_specialization(.Mend, .Earth), false)
+	testing.expect_value(t, abilities.can_accept_specialization(.Mend, .Wind), false)
+
+	mend_ab := abilities.make_ability(.Mend)
+	testing.expect_value(t, abilities.grant_specialization(&mend_ab, .Fire, 1), false)
+	testing.expect_value(t, mend_ab.spec_type, structs.Spec_Type.None)
+
+	reflect_ab := abilities.make_ability(.Reflect)
+	testing.expect_value(t, abilities.grant_specialization(&reflect_ab, .Fire, 1), true)
+	testing.expect_value(t, reflect_ab.spec_type, structs.Spec_Type.Fire)
+	testing.expect_value(t, reflect_ab.spec_tier, 1)
+}
+
+@(test)
+test_reflect_elemental_specializations :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	// 1. Fire Reflect melee parry ignites attacker and spawns a burning Fire_Trail counter-burst
+	entities.init_player(&state.player, {.Reflect, .Mana_Bolt, .Dash})
+	state.player.pos = {0, 0}
+	testing.expect_value(t, abilities.grant_specialization(&state.player.abilities[0], .Fire, 1), true)
+
+	abilities.trigger_ability(state, 0, {1, 0}, {0, 0})
+	entities.spawn_enemy(state, {5, 0}, .Basic_Chaser)
+	entities.grid_rebuild(state)
+	entities.update_enemies(state, 1.0 / 60.0)
+
+	testing.expect_value(t, state.player.hp, state.player.max_hp)
+	testing.expect(t, .Burn in state.enemies[0].status_flags, "Expected Fire Reflect melee parry to ignite attacker")
+	testing.expect_value(t, state.hazard_count, 1)
+	testing.expect_value(t, state.hazards[0].kind, structs.Hazard_Kind.Fire_Trail)
+
+	// 2. Earth Reflect melee parry applies Crush and spawns an Earth_Quake counter-burst
+	state.enemy_count = 0
+	state.hazard_count = 0
+	entities.init_player(&state.player, {.Reflect, .Mana_Bolt, .Dash})
+	state.player.pos = {0, 0}
+	testing.expect_value(t, abilities.grant_specialization(&state.player.abilities[0], .Earth, 1), true)
+
+	abilities.trigger_ability(state, 0, {1, 0}, {0, 0})
+	entities.spawn_enemy(state, {5, 0}, .Basic_Chaser)
+	entities.grid_rebuild(state)
+	entities.update_enemies(state, 1.0 / 60.0)
+
+	testing.expect(t, .Crush in state.enemies[0].status_flags, "Expected Earth Reflect melee parry to apply Crush")
+	testing.expect_value(t, state.hazard_count, 1)
+	testing.expect_value(t, state.hazards[0].kind, structs.Hazard_Kind.Earth_Quake)
+
+	// 3. Wind Reflect projectile parry accelerates reflected bolt to 1.65x and trims cooldown
+	state.enemy_count = 0
+	state.hazard_count = 0
+	state.projectile_count = 0
+	entities.init_player(&state.player, {.Reflect, .Mana_Bolt, .Dash})
+	state.player.pos = {0, 0}
+	testing.expect_value(t, abilities.grant_specialization(&state.player.abilities[0], .Wind, 1), true)
+
+	abilities.trigger_ability(state, 0, {1, 0}, {0, 0})
+	cd_before := state.player.abilities[0].cooldown
+	entities.spawn_enemy_projectile(state, {5, 0}, {-1, 0}, 200.0, 5.0, 10.0, 2.0)
+	entities.grid_rebuild(state)
+	entities.update_projectiles(state, 1.0 / 60.0)
+
+	testing.expect_value(t, state.projectile_count, 1)
+	testing.expect_value(t, state.projectiles[0].kind, structs.Projectile_Kind.Bolt)
+	testing.expect_value(t, state.projectiles[0].ability_slot, 0)
+	testing.expect(t, math.abs(state.projectiles[0].vel.x - 330.0) < 0.01, "Expected Wind Reflect to bounce bolt at 1.65x speed")
+	testing.expect(t, state.player.abilities[0].cooldown < cd_before, "Expected Wind Reflect projectile parry to trim cooldown")
+}
+
+@(test)
+test_fire_dash_leaves_burning_trail :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	entities.init_player(&state.player, {.Dash, .Haste, .Sweep})
+	state.player.pos = {0, 0}
+	testing.expect_value(t, abilities.grant_specialization(&state.player.abilities[0], .Fire, 1), true)
+
+	// Enemy standing near the dash origin
+	entities.spawn_enemy(state, {10, 0}, .Basic_Chaser)
+
+	// Cast Fire Dash moving right -> immediately spawns initial Fire_Trail and leaves more along the path
+	abilities.trigger_ability(state, 0, {1, 0}, {1, 0})
+	testing.expect(t, state.hazard_count >= 1, "Expected Fire Dash to leave a fire trail on takeoff")
+	testing.expect_value(t, state.hazards[0].kind, structs.Hazard_Kind.Fire_Trail)
+
+	dt: f32 = 0.04
+	for _ in 0 ..< 4 {
+		state.player.pos += state.player.dash_dir * state.player.dash_speed * dt
+		state.player.dash_timer = max(0, state.player.dash_timer - dt)
+		abilities.update_player_elemental_buffs(state, dt, state.player.dash_timer <= 0)
+	}
+	testing.expect(t, state.hazard_count >= 3, "Expected Fire Dash to leave multiple trail patches along its path")
+
+	// Update hazards -> enemy in trail takes damage and catches Burn
+	entities.grid_rebuild(state)
+	entities.update_hazards(state, 0.05)
+	testing.expect(t, state.enemies[0].hp < state.enemies[0].max_hp, "Expected Fire Dash trail to damage enemy")
+	testing.expect(t, .Burn in state.enemies[0].status_flags, "Expected Fire Dash trail to ignite enemy")
+}
+
+@(test)
+test_water_earth_wind_utility_specializations :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	// 1. Water Dash leaves slowing Water_Pool
+	entities.init_player(&state.player, {.Dash, .Haste, .Mana_Shield})
+	state.player.pos = {0, 0}
+	testing.expect_value(t, abilities.grant_specialization(&state.player.abilities[0], .Water, 1), true)
+	entities.spawn_enemy(state, {10, 0}, .Basic_Chaser)
+	abilities.trigger_ability(state, 0, {1, 0}, {1, 0})
+	testing.expect(t, state.hazard_count >= 1 && state.hazards[0].kind == .Water_Pool, "Expected Water Dash pool")
+	entities.grid_rebuild(state)
+	entities.update_hazards(state, 0.05)
+	testing.expect(t, .Slow in state.enemies[0].status_flags, "Expected Water Dash pool to slow enemy")
+
+	// 2. Earth Dash triggers seismic takeoff + landing slam with Crush
+	state.enemy_count = 0
+	state.hazard_count = 0
+	entities.init_player(&state.player, {.Dash, .Haste, .Mana_Shield})
+	testing.expect_value(t, abilities.grant_specialization(&state.player.abilities[0], .Earth, 1), true)
+	entities.spawn_enemy(state, {20, 0}, .Basic_Chaser)
+	abilities.trigger_ability(state, 0, {1, 0}, {1, 0})
+	testing.expect_value(t, state.hazard_count, 1)
+	testing.expect_value(t, state.hazards[0].kind, structs.Hazard_Kind.Earth_Quake)
+	abilities.update_player_elemental_buffs(state, 0.02, true) // landing
+	testing.expect_value(t, state.hazard_count, 2)
+	entities.grid_rebuild(state)
+	entities.update_hazards(state, 0.05)
+	testing.expect(t, .Crush in state.enemies[0].status_flags, "Expected Earth Dash quake to crush enemy")
+
+	// 3. Fire Haste leaves blazing footprints while moving
+	state.hazard_count = 0
+	testing.expect_value(t, abilities.grant_specialization(&state.player.abilities[1], .Fire, 1), true)
+	abilities.trigger_ability(state, 1, {1, 0}, {1, 0})
+	state.player.vel = {250, 0}
+	abilities.update_player_elemental_buffs(state, 0.1, false)
+	testing.expect(t, state.hazard_count >= 1 && state.hazards[0].kind == .Fire_Trail, "Expected Fire Haste to drop fire trail while moving")
+
+	// 4. Earth Mana Shield boosts barrier absorb HP
+	state.hazard_count = 0
+	testing.expect_value(t, abilities.grant_specialization(&state.player.abilities[2], .Earth, 1), true)
+	abilities.trigger_ability(state, 2, {1, 0}, {0, 0})
+	testing.expect(t, state.player.shield_hp > f32(abilities.MANA_SHIELD_BASE_HP), "Expected Earth Mana Shield to fortify shield HP")
+}

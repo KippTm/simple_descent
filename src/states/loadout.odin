@@ -61,23 +61,23 @@ loadout_cursor_col_row :: proc(cursor: int) -> (int, int) {
 
 loadout_col_x :: proc(col: int) -> i32 {
 	total_w := LOADOUT_COLS * LOADOUT_COL_W + (LOADOUT_COLS - 1) * LOADOUT_COL_GAP
-	start_x := (structs.WINDOW_WIDTH - total_w) / 2
-	return i32(start_x + col * (LOADOUT_COL_W + LOADOUT_COL_GAP))
+	start_x := (screen_width() - i32(total_w)) / 2
+	return start_x + i32(col * (LOADOUT_COL_W + LOADOUT_COL_GAP))
 }
 
 loadout_col_header_rect :: proc(col: int) -> rl.Rectangle {
-	return rl.Rectangle{f32(loadout_col_x(col)), f32(LOADOUT_HEADER_Y), f32(LOADOUT_COL_W), f32(LOADOUT_HEADER_H)}
+	return rl.Rectangle{f32(loadout_col_x(col)), f32(ui_offset_y() + LOADOUT_HEADER_Y), f32(LOADOUT_COL_W), f32(LOADOUT_HEADER_H)}
 }
 
 loadout_card_rect_for_col_row :: proc(col, row: int) -> rl.Rectangle {
 	x := loadout_col_x(col)
-	y := LOADOUT_LIST_Y + row * (LOADOUT_CARD_H + LOADOUT_CARD_GAP)
+	y := ui_offset_y() + LOADOUT_LIST_Y + i32(row * (LOADOUT_CARD_H + LOADOUT_CARD_GAP))
 	return rl.Rectangle{f32(x), f32(y), f32(LOADOUT_COL_W), f32(LOADOUT_CARD_H)}
 }
 
 loadout_start_btn_rect :: proc() -> rl.Rectangle {
-	x := (structs.WINDOW_WIDTH - LOADOUT_START_BTN_W) / 2
-	return rl.Rectangle{f32(x), f32(LOADOUT_START_BTN_Y), f32(LOADOUT_START_BTN_W), f32(LOADOUT_START_BTN_H)}
+	x := (screen_width() - LOADOUT_START_BTN_W) / 2
+	return rl.Rectangle{f32(x), f32(ui_offset_y() + LOADOUT_START_BTN_Y), f32(LOADOUT_START_BTN_W), f32(LOADOUT_START_BTN_H)}
 }
 
 toggle_loadout_ability :: proc(state: ^structs.Game_State, id: structs.Ability_Id) {

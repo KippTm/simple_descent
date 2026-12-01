@@ -18,12 +18,27 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 	switch state.current_state {
 	case .Menu:
 		render_menu_scene(r, state, theme)
+	case .Settings:
+		if state.settings_return_state == .Paused {
+			render_gameplay_passes(r, state, camera, theme)
+			rl.BeginDrawing()
+			composite_to_screen(r, theme)
+			render_world_spire_prompts(state, camera, theme.palette)
+			render_world_health_bars(state, camera, theme.palette)
+			render_offscreen_enemy_indicators(state, camera, theme.palette)
+			render_hud(state, theme)
+			render_settings(state, theme.palette)
+			rl.EndDrawing()
+		} else {
+			render_settings_scene(r, state, theme)
+		}
 	case .Loadout_Select:
 		render_loadout_scene(r, state, theme)
 	case .Playing:
 		render_gameplay_passes(r, state, camera, theme)
 		rl.BeginDrawing()
 		composite_to_screen(r, theme)
+		render_world_spire_prompts(state, camera, theme.palette)
 		render_world_health_bars(state, camera, theme.palette)
 		render_offscreen_enemy_indicators(state, camera, theme.palette)
 		render_hud(state, theme)
@@ -32,6 +47,7 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 		render_gameplay_passes(r, state, camera, theme)
 		rl.BeginDrawing()
 		composite_to_screen(r, theme)
+		render_world_spire_prompts(state, camera, theme.palette)
 		render_world_health_bars(state, camera, theme.palette)
 		render_offscreen_enemy_indicators(state, camera, theme.palette)
 		render_hud(state, theme)
@@ -41,10 +57,19 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 		render_gameplay_passes(r, state, camera, theme)
 		rl.BeginDrawing()
 		composite_to_screen(r, theme)
+		render_world_spire_prompts(state, camera, theme.palette)
 		render_world_health_bars(state, camera, theme.palette)
 		render_offscreen_enemy_indicators(state, camera, theme.palette)
 		render_hud(state, theme)
 		render_upgrade_select(state, theme.palette)
+		rl.EndDrawing()
+	case .Spire_Select:
+		render_gameplay_passes(r, state, camera, theme)
+		rl.BeginDrawing()
+		composite_to_screen(r, theme)
+		render_world_health_bars(state, camera, theme.palette)
+		render_hud(state, theme)
+		render_spire_select(state, theme.palette)
 		rl.EndDrawing()
 	}
 }
@@ -54,13 +79,14 @@ render_gameplay_passes :: proc(r: ^Renderer, state: ^structs.Game_State, camera:
 	vcam := make_virtual_camera(camera)
 	bg_dark := palette_color(theme.palette, 0)
 
-	// Pass 1: Strict 4-Color Base World (ruins, standard mobs, player)
+	// Pass 1: Strict 4-Color Base World (ruins, spires, standard mobs, player)
 	rl.BeginTextureMode(r.world_rt)
 	rl.ClearBackground(bg_dark)
 	rl.BeginMode2D(vcam)
 	rl.BeginShaderMode(r.palette_shader)
 		set_hit_flash(r, false)
 		render_ruined_ground(camera.target)
+		render_spires_base(state)
 		render_enemies_base(state)
 		render_projectiles_base(state)
 		render_player_base(state)
@@ -68,11 +94,13 @@ render_gameplay_passes :: proc(r: ^Renderer, state: ^structs.Game_State, camera:
 	rl.EndMode2D()
 	rl.EndTextureMode()
 
-	// Pass 2: Chromatic Specializations, Elite Auras & Environmental Hue-Bleed
+	// Pass 2: Chromatic Specializations, Spires, Hazards, Elite Auras & Environmental Hue-Bleed
 	rl.BeginTextureMode(r.vfx_rt)
 	rl.ClearBackground({0, 0, 0, 0})
 	rl.BeginMode2D(vcam)
 	rl.BeginBlendMode(.ADDITIVE)
+		render_hazards_vfx(r, state)
+		render_spires_vfx(r, state)
 		render_enemies_vfx(r, state)
 		render_projectiles_vfx(r, state)
 		render_player_vfx(r, state)
@@ -88,7 +116,7 @@ composite_to_screen :: proc(r: ^Renderer, theme: Layer_Theme) {
 
 	// OpenGL render textures are vertically flipped; negative height corrects orientation
 	src := rl.Rectangle{0, 0, VIRTUAL_W, -VIRTUAL_H}
-	dst := rl.Rectangle{0, 0, f32(rl.GetScreenWidth()), f32(rl.GetScreenHeight())}
+	dst := viewport_rect(f32(states.screen_width()), f32(states.screen_height()))
 
 	rl.ClearBackground(palette_color(theme.palette, 0))
 	rl.BeginShaderMode(r.composite_shader)
@@ -97,11 +125,11 @@ composite_to_screen :: proc(r: ^Renderer, theme: Layer_Theme) {
 	rl.EndShaderMode()
 }
 
-render_menu_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme) {
+render_menu_backdrop :: proc(r: ^Renderer, theme: Layer_Theme) {
 	t := f32(rl.GetTime())
 	backdrop_cam := rl.Camera2D {
 		target = {t * 14.0, math.sin(t * 0.25) * 28.0},
-		offset = {f32(structs.WINDOW_WIDTH) * 0.5, f32(structs.WINDOW_HEIGHT) * 0.5},
+		offset = {f32(states.screen_width()) * 0.5, f32(states.screen_height()) * 0.5},
 		zoom   = 1.0,
 	}
 	vcam := make_virtual_camera(backdrop_cam)
@@ -128,6 +156,10 @@ render_menu_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer
 	rl.EndBlendMode()
 	rl.EndMode2D()
 	rl.EndTextureMode()
+}
+
+render_menu_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme) {
+	render_menu_backdrop(r, theme)
 
 	rl.BeginDrawing()
 	composite_to_screen(r, theme)
@@ -135,10 +167,19 @@ render_menu_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer
 	rl.EndDrawing()
 }
 
+render_settings_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme) {
+	render_menu_backdrop(r, theme)
+
+	rl.BeginDrawing()
+	composite_to_screen(r, theme)
+	render_settings(state, theme.palette)
+	rl.EndDrawing()
+}
+
 render_loadout_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme) {
 	backdrop_cam := rl.Camera2D {
 		target = {0, 0},
-		offset = {f32(structs.WINDOW_WIDTH) * 0.5, f32(structs.WINDOW_HEIGHT) * 0.5},
+		offset = {f32(states.screen_width()) * 0.5, f32(states.screen_height()) * 0.5},
 		zoom   = 1.0,
 	}
 	vcam := make_virtual_camera(backdrop_cam)
@@ -159,7 +200,7 @@ render_loadout_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: La
 
 	rl.BeginDrawing()
 	composite_to_screen(r, theme)
-	rl.DrawRectangle(0, 0, structs.WINDOW_WIDTH, structs.WINDOW_HEIGHT, palette_color(theme.palette, 0, 155))
+	rl.DrawRectangle(0, 0, states.screen_width(), states.screen_height(), palette_color(theme.palette, 0, 155))
 	render_loadout_select(state, theme.palette)
 	rl.EndDrawing()
 }
@@ -174,8 +215,8 @@ tile_hash :: #force_inline proc(tx, ty: i32) -> u32 {
 	return h ~ (h >> 16)
 }
 
-// Procedural decaying flagstone courtyard and sparse stone rubble strictly in TONE_0..TONE_2.
-// Kept intentionally low-contrast so standard terrain recedes behind combat silhouettes & hue-bleed.
+// Procedural decaying flagstone courtyard kept strictly dark & low-contrast (TONE_0..TONE_1)
+// so enemies and player silhouettes pop cleanly against the ruins.
 render_ruined_ground :: proc(center_pos: [2]f32) {
 	TILE :: 64
 	cx := i32(math.floor(center_pos.x / f32(TILE)))
@@ -187,17 +228,12 @@ render_ruined_ground :: proc(center_pos: [2]f32) {
 			wx := f32(tx * TILE)
 			wy := f32(ty * TILE)
 
-			// ~58% of tiles carry a weathered stone flagstone (leaving dark charcoal voids elsewhere)
-			if (h & 0xFF) < 148 {
-				inset := f32(3 + int((h >> 8) & 3))
+			// ~52% of tiles carry a weathered stone flagstone (leaving dark charcoal voids elsewhere)
+			if (h & 0xFF) < 132 {
+				inset := f32(4 + int((h >> 8) & 3))
 				slab_w := f32(TILE) - inset * 2.0
 				slab_h := f32(TILE) - inset * 2.0
 				rl.DrawRectangleRec({wx + inset, wy + inset, slab_w, slab_h}, TONE_1)
-
-				// Subtle chipped top-left lip on intact slabs so hue-bleed catches stone edges
-				if ((h >> 10) & 3) == 0 {
-					rl.DrawLineEx({wx + inset, wy + inset}, {wx + inset + slab_w * 0.55, wy + inset}, 2.0, TONE_2)
-				}
 
 				// Cracks cutting through weathered flagstones
 				crack_kind := (h >> 12) & 7
@@ -211,27 +247,47 @@ render_ruined_ground :: proc(center_pos: [2]f32) {
 				}
 			}
 
-			// Sparse ruined stonework & debris (~7% of tiles)
+			// Very sparse fallen plinths (~3% of tiles) in muted stone so terrain never mimics mobs
 			debris_roll := (h >> 16) & 0xFF
-			if debris_roll < 11 {
-				// Fallen stone plinth / ruined pillar block with dark shadow & lit top edge
+			if debris_roll < 8 {
 				ox := wx + 14.0 + f32((h >> 24) & 15)
 				oy := wy + 14.0 + f32((h >> 28) & 15)
-				bw := f32(14 + int((h >> 4) & 7))
+				bw := f32(16 + int((h >> 4) & 7))
 				bh := f32(10 + int((h >> 7) & 7))
 				rl.DrawRectangleRec({ox + 3, oy + 4, bw, bh}, TONE_0)
 				rl.DrawRectangleRec({ox, oy, bw, bh}, TONE_1)
-				rl.DrawRectangleRec({ox, oy, bw, 3.0}, TONE_2)
-			} else if debris_roll < 28 {
-				// Tiny scattered rubble pebbles for subtle movement parallax
-				px := wx + 10.0 + f32((h >> 20) & 31)
-				py := wy + 10.0 + f32((h >> 25) & 31)
-				rl.DrawRectangleRec({px, py, 4.0, 3.0}, TONE_2)
-				if (h & 1) == 0 {
-					rl.DrawRectangleRec({px + 7.0, py + 4.0, 3.0, 3.0}, TONE_1)
-				}
+				rl.DrawRectangleLinesEx({ox, oy, bw, bh}, 1.5, TONE_0)
 			}
 		}
+	}
+}
+
+render_spires_base :: proc(state: ^structs.Game_State) {
+	for i in 0 ..< state.spire_count {
+		spire := state.spires[i]
+		p := spire.pos
+		r := spire.radius
+
+		// Grounded stone dais shadow & octagonal altar base in strict 4-color tones
+		rl.DrawEllipse(i32(p.x), i32(p.y + r * 0.65), r * 1.6, r * 0.72, TONE_0)
+		rl.DrawPoly({p.x, p.y}, 8, r * 1.25, 22.5, TONE_1)
+		rl.DrawPolyLinesEx({p.x, p.y}, 8, r * 1.25, 22.5, 3.0, TONE_2)
+
+		// Towering carved obelisk shaft rising above the pedestal
+		shaft_w := r * 0.72
+		shaft_h := r * 2.35
+		rl.DrawRectangleRec({p.x - shaft_w * 0.5, p.y - shaft_h, shaft_w, shaft_h}, TONE_1)
+		rl.DrawRectangleRec({p.x - shaft_w * 0.5, p.y - shaft_h, shaft_w * 0.35, shaft_h}, TONE_2)
+		rl.DrawRectangleLinesEx({p.x - shaft_w * 0.5, p.y - shaft_h, shaft_w, shaft_h}, 2.0, TONE_0)
+
+		// Pointed capstone (bright bone if active, weathered dull stone if depleted)
+		cap_tone := TONE_2 if spire.claimed else TONE_3
+		rl.DrawTriangle(
+			{p.x, p.y - shaft_h - r * 0.85},
+			{p.x - shaft_w * 0.55, p.y - shaft_h},
+			{p.x + shaft_w * 0.55, p.y - shaft_h},
+			cap_tone,
+		)
 	}
 }
 
@@ -269,48 +325,59 @@ render_enemies_base :: proc(state: ^structs.Game_State) {
 			continue
 		}
 
-		// Standard 4-color Souls-like silhouettes (distinct shapes & value hierarchy)
+		// High-readability 4-color silhouettes: dark TONE_0 outer framing separates from TONE_1 flagstones,
+		// while TONE_2 bodies and TONE_3 bone crests/eyes separate crisply from TONE_0 voids.
 		switch kind {
 		case .Basic_Chaser:
-			// Hunched hollow grunt: low-contrast ash-slate body, dark outline, muted shoulder mark
+			// Hollow grunt: bold dark outer frame, light-stone TONE_2 body, bright bone brow/eyes
+			outer := rl.Rectangle{pos.x - sx - 2.5, pos.y - sy - 2.5, (sx + 2.5) * 2.0, (sy + 2.5) * 2.0}
 			rect := rl.Rectangle{pos.x - sx, pos.y - sy, sx * 2.0, sy * 2.0}
-			rl.DrawRectangleRec(rect, TONE_1)
-			rl.DrawRectangleLinesEx(rect, 2.5, TONE_0)
-			rl.DrawRectangleRec({pos.x - sx * 0.55, pos.y - sy * 0.65, sx * 1.1, sy * 0.45}, TONE_2)
+			rl.DrawRectangleRec(outer, TONE_0)
+			rl.DrawRectangleRec(rect, TONE_2)
+			rl.DrawRectangleRec({pos.x - sx * 0.65, pos.y - sy * 0.15, sx * 1.3, sy * 0.55}, TONE_1)
+			// Bright bone visor crest so grunts are immediately recognizable in dark ruins
+			rl.DrawRectangleRec({pos.x - sx * 0.68, pos.y - sy * 0.72, sx * 1.36, sy * 0.42}, TONE_3)
+			rl.DrawCircleV({pos.x - sx * 0.30, pos.y - sy * 0.48}, 1.8, TONE_0)
+			rl.DrawCircleV({pos.x + sx * 0.30, pos.y - sy * 0.48}, 1.8, TONE_0)
 
 		case .Fast_Stalker:
-			// Lean predator diamond: dark slate body with bone-edged fangs
-			rl.DrawPoly({pos.x, pos.y}, 4, rad * 1.25, 0.0, TONE_1)
-			rl.DrawPolyLinesEx({pos.x, pos.y}, 4, rad * 1.25, 0.0, 2.5, TONE_2)
-			rl.DrawCircleV({pos.x, pos.y - rad * 0.15}, rad * 0.25, TONE_3)
+			// Lean predator diamond: dark outer frame, bright TONE_2 blade body & bone spine
+			rl.DrawPoly({pos.x, pos.y}, 4, rad * 1.48, 0.0, TONE_0)
+			rl.DrawPoly({pos.x, pos.y}, 4, rad * 1.26, 0.0, TONE_2)
+			rl.DrawPoly({pos.x, pos.y}, 4, rad * 0.68, 0.0, TONE_3)
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.24, TONE_0)
 
 		case .Ranged_Shooter:
-			// Hooded hexagonal cultist: muted cowl with dark hollow center (chromatic spark in Pass 2)
-			rl.DrawPoly({pos.x, pos.y}, 6, rad * 1.14, 0.0, TONE_1)
-			rl.DrawPolyLinesEx({pos.x, pos.y}, 6, rad * 1.14, 0.0, 2.5, TONE_2)
-			rl.DrawCircleV({pos.x, pos.y}, rad * 0.44, TONE_0)
+			// Hooded hexagonal cultist: dark halo, TONE_2 mantle, bone rim & hollow arcane core
+			rl.DrawPoly({pos.x, pos.y}, 6, rad * 1.34, 0.0, TONE_0)
+			rl.DrawPoly({pos.x, pos.y}, 6, rad * 1.15, 0.0, TONE_2)
+			rl.DrawPolyLinesEx({pos.x, pos.y}, 6, rad * 1.15, 0.0, 2.5, TONE_3)
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.48, TONE_0)
 
 		case .Heavy_Brute:
-			// Broad iron-plated juggernaut: thick stone armor rim & dark iron core
+			// Broad iron-plated juggernaut: heavy dark frame, TONE_2 hull, bone pauldrons & iron core
+			outer := rl.Rectangle{pos.x - sx - 3.0, pos.y - sy - 3.0, (sx + 3.0) * 2.0, (sy + 3.0) * 2.0}
 			rect := rl.Rectangle{pos.x - sx, pos.y - sy, sx * 2.0, sy * 2.0}
-			rl.DrawRectangleRec(rect, TONE_1)
-			rl.DrawRectangleLinesEx(rect, 4.0, TONE_2)
-			rl.DrawRectangleRec({pos.x - sx * 0.45, pos.y - sy * 0.45, sx * 0.9, sy * 0.9}, TONE_0)
-			rl.DrawRectangleRec({pos.x - sx * 0.35, pos.y - sy * 0.65, sx * 0.7, 3.0}, TONE_3)
+			rl.DrawRectangleRec(outer, TONE_0)
+			rl.DrawRectangleRec(rect, TONE_2)
+			rl.DrawRectangleLinesEx(rect, 3.5, TONE_3)
+			rl.DrawRectangleRec({pos.x - sx * 0.48, pos.y - sy * 0.42, sx * 0.96, sy * 0.88}, TONE_0)
+			rl.DrawRectangleRec({pos.x - sx * 0.42, pos.y - sy * 0.72, sx * 0.84, 3.5}, TONE_3)
 
 		case .Elite_Vanguard:
-			// Armored octagonal champion: high-contrast stone/bone plating framing its chromatic core
-			rl.DrawPoly({pos.x, pos.y}, 8, rad * 1.12, 22.5, TONE_1)
-			rl.DrawPolyLinesEx({pos.x, pos.y}, 8, rad * 1.12, 22.5, 3.0, TONE_3)
-			rl.DrawPoly({pos.x, pos.y}, 4, rad * 0.52, 0.0, TONE_0)
+			// Armored octagonal champion: dark outer border, TONE_2 armor, bright bone rim around chromatic core
+			rl.DrawPoly({pos.x, pos.y}, 8, rad * 1.28, 22.5, TONE_0)
+			rl.DrawPoly({pos.x, pos.y}, 8, rad * 1.12, 22.5, TONE_2)
+			rl.DrawPolyLinesEx({pos.x, pos.y}, 8, rad * 1.12, 22.5, 3.5, TONE_3)
+			rl.DrawPoly({pos.x, pos.y}, 4, rad * 0.56, 0.0, TONE_0)
 
 		case .Boss:
-			// Towering monolith boss: heavy layered plating + bone crown spikes around chromatic heart
-			rl.DrawPoly({pos.x, pos.y}, 8, rad * 1.16, 22.5, TONE_0)
-			rl.DrawPoly({pos.x, pos.y}, 8, rad * 1.04, 22.5, TONE_1)
-			rl.DrawPolyLinesEx({pos.x, pos.y}, 8, rad * 1.04, 22.5, 3.5, TONE_2)
-			rl.DrawPolyLinesEx({pos.x, pos.y}, 4, rad * 0.82, 45.0, 3.0, TONE_3)
-			rl.DrawCircleV({pos.x, pos.y}, rad * 0.44, TONE_0)
+			// Towering monolith boss: heavy dark silhouette, plated hull & bone crown spikes around chromatic heart
+			rl.DrawPoly({pos.x, pos.y}, 8, rad * 1.28, 22.5, TONE_0)
+			rl.DrawPoly({pos.x, pos.y}, 8, rad * 1.08, 22.5, TONE_2)
+			rl.DrawPolyLinesEx({pos.x, pos.y}, 8, rad * 1.08, 22.5, 3.5, TONE_3)
+			rl.DrawPolyLinesEx({pos.x, pos.y}, 4, rad * 0.84, 45.0, 3.5, TONE_3)
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.46, TONE_0)
 		}
 	}
 }
@@ -319,17 +386,34 @@ render_projectiles_base :: proc(state: ^structs.Game_State) {
 	for i in 0 ..< state.projectile_count {
 		pos := state.projectiles[i].pos
 		vel := state.projectiles[i].vel
+		rad := state.projectiles[i].radius
 		switch state.projectiles[i].kind {
 		case .Returning_Knife:
 			angle := math.atan2(vel.y, vel.x)
 			dir := [2]f32{math.cos(angle), math.sin(angle)}
 			tail := pos - dir * 9.0
 			tip := pos + dir * 9.0
-			rl.DrawLineEx({tail.x, tail.y}, {tip.x, tip.y}, 4.0, TONE_2)
+			rl.DrawLineEx({tail.x, tail.y}, {tip.x, tip.y}, 4.5, TONE_0)
+			rl.DrawLineEx({tail.x, tail.y}, {tip.x, tip.y}, 3.0, TONE_2)
 			rl.DrawCircleV({tip.x, tip.y}, 3.0, TONE_3)
-		case .Bolt, .Mana_Orb, .Enemy_Bolt:
-			// Purely chromatic energy projectiles are rendered primarily in Pass 2 (vfx_rt)
-			rl.DrawCircleV({pos.x, pos.y}, state.projectiles[i].radius * 0.75, TONE_3)
+		case .Bolt:
+			speed_sq := vel.x * vel.x + vel.y * vel.y
+			if speed_sq > 1.0 {
+				dir := vel / math.sqrt(speed_sq)
+				tail := pos - dir * 13.0
+				rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.1, TONE_2)
+			}
+			rl.DrawCircleV({pos.x, pos.y}, rad + 1.5, TONE_0)
+			rl.DrawCircleV({pos.x, pos.y}, rad, TONE_3)
+		case .Mana_Orb:
+			aura := state.projectiles[i].aura_radius
+			rl.DrawCircleLinesV({pos.x, pos.y}, aura, TONE_2)
+			rl.DrawCircleV({pos.x, pos.y}, rad + 1.5, TONE_0)
+			rl.DrawCircleV({pos.x, pos.y}, rad, TONE_2)
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.55, TONE_3)
+		case .Enemy_Bolt:
+			// Hostile enemy bolts also radiate violently in Pass 2
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.75, TONE_3)
 		}
 	}
 }
@@ -339,7 +423,7 @@ render_player_base :: proc(state: ^structs.Game_State) {
 	p_pos := player.pos
 	p_rad := player.radius
 
-	// Crisp 4-color steel/bone geometry for unspecialized physical strikes
+	// Crisp 4-color steel/bone geometry for all base abilities so unspecialized skills stay grounded in the 4-color world
 	if player.melee_swing_timer > 0 {
 		progress := 1.0 - (player.melee_swing_timer / structs.MELEE_SWING_VISUAL_DUR)
 		center_deg := math.atan2(player.melee_swing_dir.y, player.melee_swing_dir.x) * (180.0 / math.PI)
@@ -377,16 +461,47 @@ render_player_base :: proc(state: ^structs.Game_State) {
 		rl.DrawCircleV({tip.x, tip.y}, 5.5, TONE_3)
 	}
 
-	// Ground shadow
-	rl.DrawEllipse(i32(p_pos.x), i32(p_pos.y + p_rad * 0.78), p_rad * 1.05, p_rad * 0.45, TONE_0)
+	if player.nova_visual_timer > 0 {
+		progress := 1.0 - (player.nova_visual_timer / structs.NOVA_VISUAL_DUR)
+		cur_rad := player.nova_visual_radius * (0.25 + 0.75 * progress)
+		rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, cur_rad, TONE_3)
+		rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, max(cur_rad - 3.5, 1.0), TONE_2)
+	}
 
-	// Cloaked wanderer silhouette using highest bone contrast so player stays readable in 4-color hordes
+	if player.dash_timer > 0 {
+		wake := p_pos - player.dash_dir * 16.0
+		rl.DrawCircleLinesV({wake.x, wake.y}, p_rad * 0.85, TONE_2)
+	}
+
+	if player.haste_timer > 0 {
+		rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 5.0, TONE_2)
+	}
+
+	if player.mend_timer > 0 {
+		pulse := 0.88 + 0.12 * math.sin(state.run_timer * 7.0)
+		rl.DrawCircleLinesV({p_pos.x, p_pos.y}, (p_rad + 6.5) * pulse, TONE_2)
+	}
+
+	if player.shield_timer > 0 && player.shield_hp > 0 {
+		rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 9.0, TONE_3)
+		rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 7.5, TONE_2)
+	}
+
+	if player.reflect_timer > 0 {
+		rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 12.0, TONE_3)
+	}
+
+	// Ground shadow
+	rl.DrawEllipse(i32(p_pos.x), i32(p_pos.y + p_rad * 0.78), p_rad * 1.15, p_rad * 0.48, TONE_0)
+
+	// Cloaked wanderer silhouette using highest bone contrast + bold dark framing so player stays unmistakably readable
 	if player.invuln_timer > 0 && int(player.invuln_timer * 20.0) % 2 == 0 {
-		rl.DrawCircleV({p_pos.x, p_pos.y}, p_rad + 1.5, TONE_3)
+		rl.DrawCircleV({p_pos.x, p_pos.y}, p_rad + 2.5, TONE_3)
 	} else {
-		rl.DrawCircleV({p_pos.x, p_pos.y}, p_rad + 1.5, TONE_0)
-		rl.DrawCircleV({p_pos.x, p_pos.y}, p_rad, TONE_2)
-		rl.DrawCircleV({p_pos.x, p_pos.y - p_rad * 0.12}, p_rad * 0.62, TONE_3)
+		rl.DrawCircleV({p_pos.x, p_pos.y}, p_rad + 2.8, TONE_0)
+		rl.DrawCircleV({p_pos.x, p_pos.y}, p_rad + 0.5, TONE_3)
+		rl.DrawCircleV({p_pos.x, p_pos.y + p_rad * 0.14}, p_rad * 0.58, TONE_2)
+		rl.DrawCircleV({p_pos.x, p_pos.y - p_rad * 0.16}, p_rad * 0.52, TONE_3)
 	}
 }
 
@@ -399,66 +514,251 @@ spec_chromatic_color :: proc(spec: structs.Spec_Type) -> rl.Color {
 	switch spec {
 	case .None:
 		return {220, 206, 185, 255}
-	case .Blood:
-		return {245, 38, 72, 255}  // Violent blood crimson
-	case .Ice:
-		return {58, 224, 255, 255} // Glacial frost cyan
 	case .Fire:
-		return {255, 118, 24, 255} // Ember orange
+		return {255, 102, 24, 255}  // Blazing ember orange
+	case .Water:
+		return {42, 168, 255, 255}  // Deep vivid aqua-azure
+	case .Earth:
+		return {114, 224, 72, 255}  // Mineral jade-moss green
+	case .Wind:
+		return {162, 248, 232, 255} // Luminous gale cyan-mint
+	case .Blood:
+		return {245, 38, 72, 255}   // Layer 2+: Violent blood crimson
+	case .Ice:
+		return {72, 228, 255, 255}  // Layer 2+: Glacial frost cyan
 	case .Storm:
-		return {188, 76, 255, 255} // Arcane storm violet
+		return {188, 76, 255, 255}  // Layer 2+: Arcane storm violet
 	}
 	return {220, 206, 185, 255}
 }
 
-// Resolve an ability's chromatic color, whether it breaks the 4-color constraint, and its bleed intensity
-ability_vfx_style :: proc(player: ^structs.Player, slot: int) -> (color: rl.Color, chromatic: bool, power: f32) {
+spec_name :: proc(spec: structs.Spec_Type) -> cstring {
+	switch spec {
+	case .None:
+		return "None"
+	case .Fire:
+		return "FIRE"
+	case .Water:
+		return "WATER"
+	case .Earth:
+		return "EARTH"
+	case .Wind:
+		return "WIND"
+	case .Blood:
+		return "BLOOD"
+	case .Ice:
+		return "ICE"
+	case .Storm:
+		return "STORM"
+	}
+	return ""
+}
+
+spec_summary :: proc(spec: structs.Spec_Type) -> cstring {
+	switch spec {
+	case .Fire:
+		return "Attacks & Reflect ignite with Burn DoT. Dash & Haste leave blazing fire trails."
+	case .Water:
+		return "Attacks & Reflect soak, slow & splash foes. Dash & Haste leave slowing tidal wakes."
+	case .Earth:
+		return "Attacks & Reflect crush & stagger. Dash slams; Mana Shield fortifies barrier HP."
+	case .Wind:
+		return "Attacks & Reflect gust foes back & trim CD. Dash & Haste surge with razor gusts."
+	case .Blood, .Ice, .Storm, .None:
+		return ""
+	}
+	return ""
+}
+
+ability_spec_preview :: proc(id: structs.Ability_Id, spec: structs.Spec_Type) -> cstring {
+	if !abilities.can_accept_specialization(id, spec) {
+		return "No Layer 1 specialization"
+	}
+	switch id {
+	case .Dash:
+		switch spec {
+		case .Fire:  return "Leaves blazing fire trail"
+		case .Water: return "Leaves slowing tidal pools"
+		case .Earth: return "Seismic takeoff & land slams"
+		case .Wind:  return "+Speed, gusts & swiftness"
+		case .None, .Blood, .Ice, .Storm:
+		}
+	case .Haste:
+		switch spec {
+		case .Fire:  return "Blazing footprints on move"
+		case .Water: return "Slowing wake while moving"
+		case .Earth: return "Periodic seismic shockwaves"
+		case .Wind:  return "Extra speed & gale pulses"
+		case .None, .Blood, .Ice, .Storm:
+		}
+	case .Mana_Shield:
+		switch spec {
+		case .Fire:  return "Retaliates with flame patch"
+		case .Water: return "Retaliates with slowing pool"
+		case .Earth: return "+Shield HP & quake retaliate"
+		case .Wind:  return "Retaliates with repelling gust"
+		case .None, .Blood, .Ice, .Storm:
+		}
+	case .Reflect:
+		switch spec {
+		case .Fire:  return "Parry scorch & burning bolts"
+		case .Water: return "Parry tidal ripple & splash"
+		case .Earth: return "Parry quake & crushing bolts"
+		case .Wind:  return "Parry gust, fast bolts & -CD"
+		case .None, .Blood, .Ice, .Storm:
+		}
+	case .Sweep, .Stab, .Knife_Throw, .Lunge, .Mana_Bolt, .Mana_Nova, .Mana_Orb:
+		switch spec {
+		case .Fire:  return "Hits ignite with Burn DoT"
+		case .Water: return "Hits slow & splash nearby"
+		case .Earth: return "Hits add Crush & knockback"
+		case .Wind:  return "Hits gust back & trim CD"
+		case .None, .Blood, .Ice, .Storm:
+		}
+	case .Mend, .None:
+	}
+	return ""
+}
+
+lerp_color :: proc(a, b: rl.Color, t: f32) -> rl.Color {
+	k := clamp(t, f32(0.0), f32(1.0))
+	return rl.Color{
+		u8(clamp(f32(a.r) + (f32(b.r) - f32(a.r)) * k, f32(0.0), f32(255.0))),
+		u8(clamp(f32(a.g) + (f32(b.g) - f32(a.g)) * k, f32(0.0), f32(255.0))),
+		u8(clamp(f32(a.b) + (f32(b.b) - f32(a.b)) * k, f32(0.0), f32(255.0))),
+		u8(clamp(f32(a.a) + (f32(b.a) - f32(a.a)) * k, f32(0.0), f32(255.0))),
+	}
+}
+
+// Subtle innate tint whispered into an unspecialized ability's silver sheen as it levels up
+ability_latent_color :: proc(id: structs.Ability_Id) -> rl.Color {
+	switch id {
+	case .Sweep, .Stab, .Knife_Throw, .Lunge:
+		return {208, 224, 242, 255} // Cool tempered steel-blue silver
+	case .Reflect:
+		return {238, 226, 194, 255} // Pale burnished silver-gold
+	case .Mana_Bolt, .Mana_Nova:
+		return {184, 146, 255, 255} // Soft arcane lavender
+	case .Mana_Orb, .Mana_Shield:
+		return {132, 210, 255, 255} // Soft mist cyan
+	case .Dash:
+		return {198, 232, 244, 255} // Pale slipstream silver
+	case .Haste:
+		return {244, 212, 134, 255} // Soft pale gold
+	case .Mend:
+		return {128, 228, 178, 255} // Soft vital sage
+	case .None:
+		return {210, 214, 220, 255}
+	}
+	return {210, 214, 220, 255}
+}
+
+// Resolve an ability's VFX color, whether it has a chromatic specialization, and its glow/bleed power.
+// Unspecialized abilities do NOT stick out at Lv.1 (glow == 0, rendered strictly in the 4-color world pass);
+// as they level up without a specialization, they become progressively more silver and faintly glow in their latent color.
+ability_vfx_style :: proc(player: ^structs.Player, slot: int) -> (color: rl.Color, specialized: bool, power: f32) {
 	if slot < 0 || slot >= player.ability_count {
-		return {165, 96, 255, 255}, true, 1.0
+		return {200, 204, 212, 255}, false, 0.0
 	}
 	ability := player.abilities[slot]
-	def := abilities.ABILITY_DEFS[ability.id]
 	lvl_boost := min(1.0 + f32(max(ability.level - 1, 0)) * 0.14, 1.85)
 
-	// Any specialized ability always breaks the 4-color world with saturated elemental color
+	// Only specialized abilities break the 4-color world with saturated elemental color & heavy ground hue-bleed
 	if ability.spec_type != .None {
 		return spec_chromatic_color(ability.spec_type), true, lvl_boost * (1.0 + 0.18 * f32(ability.spec_tier))
 	}
 
-	// Magical abilities bring arcane violet/cyan into the dying world
-	if def.category == .Magical {
-		switch ability.id {
-		case .Mana_Bolt:
-			return {164, 88, 255, 255}, true, lvl_boost
-		case .Mana_Orb:
-			return {82, 188, 255, 255}, true, lvl_boost
-		case .Mana_Nova:
-			return {182, 82, 255, 255}, true, lvl_boost
-		case .Mana_Shield:
-			return {68, 208, 255, 255}, true, lvl_boost
-		case .None, .Sweep, .Stab, .Reflect, .Knife_Throw, .Lunge, .Dash, .Haste, .Mend:
-		}
+	// Unspecialized Lv.1 stays strictly muted in Pass 1 with no Pass 2 glow sticking out
+	if ability.level <= 1 {
+		return {196, 200, 206, 255}, false, 0.0
 	}
 
-	// Utility buffs break subtly into vital green / gold
-	if ability.id == .Mend {
-		return {62, 232, 138, 255}, true, lvl_boost
-	}
-	if ability.id == .Haste {
-		return {255, 198, 68, 255}, true, lvl_boost
-	}
-
-	// Unspecialized physical abilities start stark (4-color steel) and bleed ember/amber once upgraded (Lv 3+)
-	if ability.level >= 3 {
-		return {245, 168, 72, 255}, true, lvl_boost * 0.72
-	}
-	return {230, 215, 190, 255}, false, 0.35
+	// As an unspecialized ability levels up (Lv.2+), polish toward bright silver with a gentle hint of its color
+	lvl_t := clamp(f32(ability.level - 1) / 8.0, f32(0.0), f32(1.0))
+	silver := lerp_color({208, 212, 220, 255}, {240, 244, 252, 255}, lvl_t)
+	tinted := lerp_color(silver, ability_latent_color(ability.id), 0.14 + 0.24 * lvl_t)
+	glow := 0.12 + 0.30 * lvl_t
+	return tinted, false, glow
 }
 
 // Chromatic colors for special/elite enemies and threats
 ELITE_CHROMATIC_COLOR  :: rl.Color{255, 178, 36, 255}  // Radiant royal amber-gold
 BOSS_CHROMATIC_COLOR   :: rl.Color{245, 36, 118, 255}  // Violent crimson-magenta
 RANGED_CHROMATIC_COLOR :: rl.Color{178, 68, 255, 255}  // Arcane violet
+
+render_hazards_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
+	t := state.run_timer
+	for i in 0 ..< state.hazard_count {
+		h := state.hazards[i]
+		col := spec_chromatic_color(h.spec_type)
+		life_ratio := clamp(h.lifetime / max(h.max_lifetime, 0.01), f32(0.0), f32(1.0))
+		fade := clamp(life_ratio * 1.4, f32(0.0), f32(1.0))
+
+		switch h.kind {
+		case .Fire_Trail:
+			flicker := 0.85 + 0.15 * math.sin(t * 18.0 + f32(i) * 2.3)
+			draw_radial_bleed(r, h.pos, h.radius * 1.85 * flicker, col, 0.58 * fade)
+			rl.DrawCircleV({h.pos.x, h.pos.y}, h.radius * 0.65 * flicker, {col.r, col.g, col.b, u8(135.0 * fade)})
+			rl.DrawCircleV({h.pos.x, h.pos.y}, h.radius * 0.30, {255, 225, 140, u8(180.0 * fade)})
+
+		case .Water_Pool:
+			ripple := 0.88 + 0.12 * math.sin(t * 7.0 + f32(i) * 1.9)
+			draw_radial_bleed(r, h.pos, h.radius * 1.65, col, 0.48 * fade)
+			rl.DrawCircleV({h.pos.x, h.pos.y}, h.radius * 0.85, {col.r, col.g, col.b, u8(75.0 * fade)})
+			rl.DrawCircleLinesV({h.pos.x, h.pos.y}, h.radius * ripple, {col.r, col.g, col.b, u8(210.0 * fade)})
+
+		case .Earth_Quake:
+			progress := 1.0 - life_ratio
+			cur_rad := h.radius * (0.35 + 0.65 * progress)
+			draw_radial_bleed(r, h.pos, cur_rad * 1.45, col, 0.72 * fade)
+			rl.DrawPolyLinesEx({h.pos.x, h.pos.y}, 8, cur_rad, 22.5, 3.5, {col.r, col.g, col.b, u8(235.0 * fade)})
+			rl.DrawPolyLinesEx({h.pos.x, h.pos.y}, 6, cur_rad * 0.68, 0.0, 2.5, {220, 255, 195, u8(190.0 * fade)})
+
+		case .Wind_Gust:
+			progress := 1.0 - life_ratio
+			cur_rad := h.radius * (0.45 + 0.55 * progress)
+			draw_radial_bleed(r, h.pos, cur_rad * 1.5, col, 0.52 * fade)
+			rl.DrawCircleLinesV({h.pos.x, h.pos.y}, cur_rad, {col.r, col.g, col.b, u8(220.0 * fade)})
+			rl.DrawCircleLinesV({h.pos.x, h.pos.y}, cur_rad * 0.72, {235, 255, 250, u8(170.0 * fade)})
+		}
+
+		// Clear hostile rim for Spire Guardian hazards
+		if h.is_hostile {
+			rl.DrawCircleLinesV({h.pos.x, h.pos.y}, h.radius, {255, 72, 128, u8(210.0 * fade)})
+		}
+	}
+}
+
+render_spires_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
+	t := state.run_timer
+	for i in 0 ..< state.spire_count {
+		spire := state.spires[i]
+		p := spire.pos
+		rad := spire.radius
+		col := spec_chromatic_color(spire.element)
+		pulse := 0.85 + 0.15 * math.sin(t * 3.8 + f32(i) * 1.3)
+
+		if spire.claimed {
+			// Faint residual elemental trace on a claimed spire
+			draw_radial_bleed(r, p, rad * 2.4, col, 0.18)
+			continue
+		}
+
+		if spire.guardian_defeated {
+			// Unlocked spire flares with a bright ground stain & beckoning interaction ring
+			draw_radial_bleed(r, p, rad * 6.5 * pulse, col, 0.82)
+			draw_radial_bleed(r, {p.x, p.y - rad * 2.2}, rad * 3.2, col, 0.75)
+			rl.DrawLineEx({p.x, p.y - rad * 2.8}, {p.x, p.y}, 4.5, col)
+			rl.DrawCircleLinesV({p.x, p.y}, structs.SPIRE_INTERACT_RADIUS * (0.85 + 0.08 * pulse), {col.r, col.g, col.b, 175})
+			rl.DrawCircleV({p.x, p.y - rad * 2.5}, 6.0 * pulse, {255, 255, 255, 235})
+		} else {
+			// Sealed spire guarded by its elemental sentinel
+			draw_radial_bleed(r, p, rad * 5.0 * pulse, col, 0.58)
+			rl.DrawLineEx({p.x, p.y - rad * 2.2}, {p.x, p.y - rad * 0.4}, 3.0, {col.r, col.g, col.b, 200})
+			rl.DrawPolyLinesEx({p.x, p.y}, 6, rad * 1.95, t * 25.0, 2.5, {col.r, col.g, col.b, 195})
+		}
+	}
+}
 
 render_enemies_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 	t := state.run_timer
@@ -469,28 +769,38 @@ render_enemies_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		kind := state.enemies[i].kind
 		flags := state.enemies[i].status_flags
 
-		// Elite, Boss, and Ranged cultist cores break the 4-color palette & bleed into surrounding terrain
-		switch kind {
-		case .Ranged_Shooter:
-			windup: f32 = 1.0 if state.enemies[i].attack_timer < 0.45 else 0.55
-			draw_radial_bleed(r, pos, rad * (2.6 + windup), RANGED_CHROMATIC_COLOR, 0.32 * windup)
-			rl.DrawCircleV({pos.x, pos.y}, rad * (0.34 + 0.10 * windup), RANGED_CHROMATIC_COLOR)
+		// Specialized Spire Guardians radiate their Spire's elemental hue strongly
+		if state.enemies[i].is_spire_guardian && state.enemies[i].spec_type != .None {
+			g_col := spec_chromatic_color(state.enemies[i].spec_type)
+			pulse := 0.86 + 0.14 * math.sin(t * 5.5 + f32(i))
+			draw_radial_bleed(r, pos, rad * 5.2 * pulse, g_col, 0.78)
+			rl.DrawPoly({pos.x, pos.y}, 4, rad * 0.56, t * 45.0, g_col)
+			rl.DrawPolyLinesEx({pos.x, pos.y}, 8, rad * 1.24, 22.5, 2.5, g_col)
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.24, {255, 255, 255, 230})
+		} else {
+			// Elite, Boss, and Ranged cultist cores break the 4-color palette & bleed into surrounding terrain
+			switch kind {
+			case .Ranged_Shooter:
+				windup: f32 = 1.0 if state.enemies[i].attack_timer < 0.45 else 0.55
+				draw_radial_bleed(r, pos, rad * (2.6 + windup), RANGED_CHROMATIC_COLOR, 0.32 * windup)
+				rl.DrawCircleV({pos.x, pos.y}, rad * (0.34 + 0.10 * windup), RANGED_CHROMATIC_COLOR)
 
-		case .Elite_Vanguard:
-			pulse := 0.85 + 0.15 * math.sin(t * 5.0 + f32(i))
-			draw_radial_bleed(r, pos, rad * 4.6 * pulse, ELITE_CHROMATIC_COLOR, 0.62)
-			rl.DrawPoly({pos.x, pos.y}, 4, rad * 0.52, 0.0, ELITE_CHROMATIC_COLOR)
-			rl.DrawPolyLinesEx({pos.x, pos.y}, 8, rad * 1.18, 22.5, 2.0, {255, 210, 95, 190})
+			case .Elite_Vanguard:
+				pulse := 0.85 + 0.15 * math.sin(t * 5.0 + f32(i))
+				draw_radial_bleed(r, pos, rad * 4.6 * pulse, ELITE_CHROMATIC_COLOR, 0.62)
+				rl.DrawPoly({pos.x, pos.y}, 4, rad * 0.52, 0.0, ELITE_CHROMATIC_COLOR)
+				rl.DrawPolyLinesEx({pos.x, pos.y}, 8, rad * 1.18, 22.5, 2.0, {255, 210, 95, 190})
 
-		case .Boss:
-			pulse := 0.88 + 0.12 * math.sin(t * 4.2)
-			draw_radial_bleed(r, pos, rad * 5.4 * pulse, BOSS_CHROMATIC_COLOR, 0.82)
-			rl.DrawCircleLinesV({pos.x, pos.y}, rad * (1.28 + 0.08 * pulse), {255, 72, 148, 210})
-			rl.DrawCircleV({pos.x, pos.y}, rad * 0.44, BOSS_CHROMATIC_COLOR)
-			rl.DrawCircleV({pos.x, pos.y}, rad * 0.22, {255, 210, 230, 235})
+			case .Boss:
+				pulse := 0.88 + 0.12 * math.sin(t * 4.2)
+				draw_radial_bleed(r, pos, rad * 5.4 * pulse, BOSS_CHROMATIC_COLOR, 0.82)
+				rl.DrawCircleLinesV({pos.x, pos.y}, rad * (1.28 + 0.08 * pulse), {255, 72, 148, 210})
+				rl.DrawCircleV({pos.x, pos.y}, rad * 0.44, BOSS_CHROMATIC_COLOR)
+				rl.DrawCircleV({pos.x, pos.y}, rad * 0.22, {255, 210, 230, 235})
 
-		case .Basic_Chaser, .Fast_Stalker, .Heavy_Brute:
-			// Standard enemies stay strictly 4-color unless stained by player status effects
+			case .Basic_Chaser, .Fast_Stalker, .Heavy_Brute:
+				// Standard enemies stay strictly 4-color unless stained by player status effects
+			}
 		}
 
 		// Status effect chromatic bleed on afflicted enemies
@@ -501,9 +811,14 @@ render_enemies_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 			rl.DrawCircleLinesV({pos.x, pos.y}, rad + 2.5, {c.r, c.g, c.b, 210})
 		}
 		if .Slow in flags {
-			c := spec_chromatic_color(.Ice)
+			c := spec_chromatic_color(.Water)
 			draw_radial_bleed(r, pos, rad * 2.7, c, 0.48)
 			rl.DrawCircleLinesV({pos.x, pos.y}, rad + 2.0, {c.r, c.g, c.b, 200})
+		}
+		if .Crush in flags {
+			c := spec_chromatic_color(.Earth)
+			draw_radial_bleed(r, pos, rad * 2.6, c, 0.48)
+			rl.DrawPolyLinesEx({pos.x, pos.y}, 6, rad + 3.0, 0.0, 2.0, {c.r, c.g, c.b, 210})
 		}
 	}
 }
@@ -517,38 +832,46 @@ render_projectiles_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 
 		switch proj.kind {
 		case .Bolt:
-			col, _, power := ability_vfx_style(&state.player, proj.ability_slot)
-			draw_radial_bleed(r, pos, rad * 8.5 * min(power, 1.4), col, 0.52)
-			// Short glowing comet tail behind bolt
-			speed_sq := vel.x * vel.x + vel.y * vel.y
-			if speed_sq > 1.0 {
-				dir := vel / math.sqrt(speed_sq)
-				tail := pos - dir * 18.0
-				rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.5, {col.r, col.g, col.b, 180})
+			col, specialized, power := ability_vfx_style(&state.player, proj.ability_slot)
+			if specialized {
+				draw_radial_bleed(r, pos, rad * 8.5 * min(power, 1.4), col, 0.52)
+				speed_sq := vel.x * vel.x + vel.y * vel.y
+				if speed_sq > 1.0 {
+					dir := vel / math.sqrt(speed_sq)
+					tail := pos - dir * 18.0
+					rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.5, {col.r, col.g, col.b, 180})
+				}
+				rl.DrawCircleV({pos.x, pos.y}, rad * 1.15, col)
+			} else if power > 0.001 {
+				draw_radial_bleed(r, pos, rad * (4.2 + 3.0 * power), col, 0.45 * power)
+				rl.DrawCircleV({pos.x, pos.y}, rad * 0.95, {col.r, col.g, col.b, u8(clamp(165.0 * power, 35.0, 150.0))})
 			}
-			rl.DrawCircleV({pos.x, pos.y}, rad * 1.15, col)
 
 		case .Returning_Knife:
-			col, chromatic, power := ability_vfx_style(&state.player, proj.ability_slot)
-			if chromatic {
+			col, specialized, power := ability_vfx_style(&state.player, proj.ability_slot)
+			if specialized {
 				draw_radial_bleed(r, pos, 36.0 * min(power, 1.5), col, 0.50)
 				angle := math.atan2(vel.y, vel.x)
 				dir := [2]f32{math.cos(angle), math.sin(angle)}
 				tail := pos - dir * 13.0
 				tip := pos + dir * 10.0
 				rl.DrawLineEx({tail.x, tail.y}, {tip.x, tip.y}, 4.5, col)
-			} else {
-				draw_radial_bleed(r, pos, 18.0, col, 0.22)
+			} else if power > 0.001 {
+				draw_radial_bleed(r, pos, 18.0 + 14.0 * power, col, 0.45 * power)
 			}
 
 		case .Mana_Orb:
-			col, _, power := ability_vfx_style(&state.player, proj.ability_slot)
+			col, specialized, power := ability_vfx_style(&state.player, proj.ability_slot)
 			aura := proj.aura_radius
 			pulse := 0.85 + 0.15 * math.sin(state.run_timer * 10.0 + f32(i))
-			// Environmental hue-bleed across the entire orb aura radius
-			draw_radial_bleed(r, pos, aura * 1.25 * pulse, col, 0.58 * min(power, 1.4))
-			rl.DrawCircleLinesV({pos.x, pos.y}, aura, {col.r, col.g, col.b, 165})
-			rl.DrawCircleV({pos.x, pos.y}, rad * 1.2, col)
+			if specialized {
+				draw_radial_bleed(r, pos, aura * 1.25 * pulse, col, 0.58 * min(power, 1.4))
+				rl.DrawCircleLinesV({pos.x, pos.y}, aura, {col.r, col.g, col.b, 165})
+				rl.DrawCircleV({pos.x, pos.y}, rad * 1.2, col)
+			} else if power > 0.001 {
+				draw_radial_bleed(r, pos, aura * 0.85 * pulse, col, 0.40 * power)
+				rl.DrawCircleLinesV({pos.x, pos.y}, aura, {col.r, col.g, col.b, u8(clamp(140.0 * power, 28.0, 115.0))})
+			}
 
 		case .Enemy_Bolt:
 			draw_radial_bleed(r, pos, rad * 7.5, BOSS_CHROMATIC_COLOR, 0.62)
@@ -565,7 +888,7 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 
 	// Sweep arc trail & ground hue-bleed
 	if player.melee_swing_timer > 0 {
-		col, chromatic, power := ability_vfx_style(player, player.melee_swing_slot)
+		col, specialized, power := ability_vfx_style(player, player.melee_swing_slot)
 		progress := 1.0 - (player.melee_swing_timer / structs.MELEE_SWING_VISUAL_DUR)
 		fade := clamp(1.0 - progress * 0.65, f32(0.0), f32(1.0))
 		center_deg := math.atan2(player.melee_swing_dir.y, player.melee_swing_dir.x) * (180.0 / math.PI)
@@ -575,92 +898,131 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		swing_range := player.melee_swing_range
 
 		bleed_center := p_pos + player.melee_swing_dir * (swing_range * 0.55)
-		if chromatic {
+		if specialized {
 			draw_radial_bleed(r, bleed_center, swing_range * 1.35, col, 0.65 * fade * min(power, 1.4))
 			rl.DrawCircleSector({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(125.0 * fade)})
 			rl.DrawCircleSectorLines({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(230.0 * fade)})
-		} else {
-			draw_radial_bleed(r, bleed_center, swing_range * 0.85, col, 0.22 * fade)
+		} else if power > 0.001 {
+			draw_radial_bleed(r, bleed_center, swing_range * 0.85, col, 0.42 * fade * power)
+			rl.DrawCircleSectorLines({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(clamp(160.0 * fade * power, 25.0, 125.0))})
 		}
 	}
 
 	// Stab deep thrust glow & tip bleed
 	if player.stab_visual_timer > 0 {
-		col, chromatic, power := ability_vfx_style(player, player.stab_slot)
+		col, specialized, power := ability_vfx_style(player, player.stab_slot)
 		fade := clamp(player.stab_visual_timer / structs.STAB_VISUAL_DUR, f32(0.0), f32(1.0))
 		start := p_pos + player.stab_dir * (p_rad + 2.0)
 		tip := p_pos + player.stab_dir * player.stab_range
 		mid := p_pos + player.stab_dir * (player.stab_range * 0.6)
-		if chromatic {
+		if specialized {
 			draw_radial_bleed(r, mid, player.stab_range * 0.75, col, 0.55 * fade * min(power, 1.4))
 			draw_radial_bleed(r, tip, 48.0, col, 0.70 * fade)
 			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 7.0, {col.r, col.g, col.b, u8(190.0 * fade)})
-		} else {
-			draw_radial_bleed(r, tip, 30.0, col, 0.26 * fade)
+		} else if power > 0.001 {
+			draw_radial_bleed(r, tip, 26.0 + 14.0 * power, col, 0.45 * fade * power)
+			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 4.5, {col.r, col.g, col.b, u8(clamp(155.0 * fade * power, 25.0, 120.0))})
 		}
 	}
 
 	// Lunge kinetic burst
 	if player.lunge_timer > 0 {
-		col, chromatic, power := ability_vfx_style(player, player.lunge_slot)
+		col, specialized, power := ability_vfx_style(player, player.lunge_slot)
 		start := p_pos + player.lunge_dir * (p_rad + 2.0)
 		tip := p_pos + player.lunge_dir * player.lunge_range
-		if chromatic {
+		if specialized {
 			draw_radial_bleed(r, tip, 64.0, col, 0.65 * min(power, 1.4))
 			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 10.0, {col.r, col.g, col.b, 195})
-		} else {
-			draw_radial_bleed(r, tip, 34.0, col, 0.26)
+		} else if power > 0.001 {
+			draw_radial_bleed(r, tip, 30.0 + 14.0 * power, col, 0.42 * power)
+			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 6.0, {col.r, col.g, col.b, u8(clamp(155.0 * power, 25.0, 120.0))})
 		}
 	}
 
-	// Mana Nova dramatic 360-degree chromatic shockwave + terrain stain
+	// Mana Nova 360-degree shockwave (4-color at Lv.1, silver shimmer on level-up, chromatic blast when specialized)
 	if player.nova_visual_timer > 0 {
-		col, _, power := ability_vfx_style(player, player.nova_slot)
+		col, specialized, power := ability_vfx_style(player, player.nova_slot)
 		progress := 1.0 - (player.nova_visual_timer / structs.NOVA_VISUAL_DUR)
 		fade := clamp(1.0 - progress, f32(0.0), f32(1.0))
 		cur_rad := player.nova_visual_radius * (0.25 + 0.75 * progress)
 
-		draw_radial_bleed(r, player.nova_visual_pos, cur_rad * 1.45, col, 0.90 * fade * min(power, 1.3))
-		rl.DrawCircleV({player.nova_visual_pos.x, player.nova_visual_pos.y}, cur_rad, {col.r, col.g, col.b, u8(65.0 * fade)})
-		rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, cur_rad, {col.r, col.g, col.b, u8(240.0 * fade)})
-		rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, max(cur_rad - 4.0, 1.0), {255, 240, 255, u8(210.0 * fade)})
+		if specialized {
+			draw_radial_bleed(r, player.nova_visual_pos, cur_rad * 1.45, col, 0.90 * fade * min(power, 1.3))
+			rl.DrawCircleV({player.nova_visual_pos.x, player.nova_visual_pos.y}, cur_rad, {col.r, col.g, col.b, u8(65.0 * fade)})
+			rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, cur_rad, {col.r, col.g, col.b, u8(240.0 * fade)})
+			rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, max(cur_rad - 4.0, 1.0), {255, 240, 255, u8(210.0 * fade)})
+		} else if power > 0.001 {
+			draw_radial_bleed(r, player.nova_visual_pos, cur_rad * 1.1, col, 0.48 * fade * power)
+			rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, cur_rad, {col.r, col.g, col.b, u8(clamp(185.0 * fade * power, 28.0, 135.0))})
+		}
 	}
 
-	// Mana Shield translucent arcane dome + ambient hue-bleed
+	// Mana Shield dome (4-color at Lv.1, silver shimmer on level-up, chromatic barrier when specialized)
 	if player.shield_timer > 0 && player.shield_hp > 0 {
-		col, _, _ := ability_vfx_style(player, player.shield_slot)
-		draw_radial_bleed(r, p_pos, p_rad * 4.8, col, 0.44)
-		rl.DrawCircleV({p_pos.x, p_pos.y}, p_rad + 9.0, {col.r, col.g, col.b, 75})
-		rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 9.0, {col.r, col.g, col.b, 235})
+		col, specialized, power := ability_vfx_style(player, player.shield_slot)
+		if specialized {
+			draw_radial_bleed(r, p_pos, p_rad * 4.8, col, 0.44)
+			rl.DrawCircleV({p_pos.x, p_pos.y}, p_rad + 9.0, {col.r, col.g, col.b, 75})
+			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 9.0, {col.r, col.g, col.b, 235})
+		} else if power > 0.001 {
+			draw_radial_bleed(r, p_pos, p_rad * 3.2, col, 0.36 * power)
+			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 9.0, {col.r, col.g, col.b, u8(clamp(175.0 * power, 28.0, 135.0))})
+		}
 	}
 
-	// Reflect luminous parry window
+	// Reflect parry window (4-color at Lv.1, silver glint on level-up, chromatic ring when specialized)
 	if player.reflect_timer > 0 {
-		col, chromatic, _ := ability_vfx_style(player, player.reflect_slot)
-		ring_col := col if chromatic else rl.Color{245, 232, 185, 255}
-		draw_radial_bleed(r, p_pos, p_rad * 4.5, ring_col, 0.55)
-		rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 12.0, {ring_col.r, ring_col.g, ring_col.b, 245})
+		col, specialized, power := ability_vfx_style(player, player.reflect_slot)
+		if specialized {
+			draw_radial_bleed(r, p_pos, p_rad * 4.5, col, 0.55)
+			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 12.0, {col.r, col.g, col.b, 245})
+		} else if power > 0.001 {
+			draw_radial_bleed(r, p_pos, p_rad * 3.1, col, 0.40 * power)
+			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 12.0, {col.r, col.g, col.b, u8(clamp(180.0 * power, 28.0, 135.0))})
+		}
 	}
 
-	// Mend vital emerald aura bleeding onto ground
+	// Mend aura (stays strictly 4-color at Lv.1; soft silver-sage shimmer as it levels up)
 	if player.mend_timer > 0 {
-		c := rl.Color{62, 232, 138, 255}
+		mend_slot := -1
+		for s in 0 ..< player.ability_count {
+			if player.abilities[s].id == .Mend {
+				mend_slot = s
+				break
+			}
+		}
+		col, specialized, power := ability_vfx_style(player, mend_slot)
 		pulse := 0.85 + 0.15 * math.sin(state.run_timer * 7.0)
-		draw_radial_bleed(r, p_pos, p_rad * 4.2 * pulse, c, 0.36)
-		rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 7.0, {c.r, c.g, c.b, 175})
+		if specialized {
+			draw_radial_bleed(r, p_pos, p_rad * 4.2 * pulse, col, 0.36)
+			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 7.0, {col.r, col.g, col.b, 175})
+		} else if power > 0.001 {
+			draw_radial_bleed(r, p_pos, p_rad * 3.0 * pulse, col, 0.34 * power)
+			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 7.0, {col.r, col.g, col.b, u8(clamp(155.0 * power, 25.0, 120.0))})
+		}
 	}
 
-	// Haste amber-gold speed aura
+	// Haste aura (4-color at Lv.1, silver-gold shimmer on level-up, chromatic aura when specialized)
 	if player.haste_timer > 0 {
-		c := rl.Color{255, 198, 68, 255}
-		draw_radial_bleed(r, p_pos, p_rad * 3.8, c, 0.34)
-		rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 5.0, {c.r, c.g, c.b, 185})
+		col, specialized, power := ability_vfx_style(player, player.haste_slot)
+		if specialized {
+			draw_radial_bleed(r, p_pos, p_rad * 3.8, col, 0.36)
+			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 5.0, {col.r, col.g, col.b, 185})
+		} else if power > 0.001 {
+			draw_radial_bleed(r, p_pos, p_rad * 2.8, col, 0.34 * power)
+			rl.DrawCircleLinesV({p_pos.x, p_pos.y}, p_rad + 5.0, {col.r, col.g, col.b, u8(clamp(155.0 * power, 25.0, 120.0))})
+		}
 	}
 
-	// Dash phantom wake
+	// Dash phantom wake (4-color at Lv.1, faint silver streak on level-up, chromatic burst when specialized)
 	if player.dash_timer > 0 {
 		wake := p_pos - player.dash_dir * 20.0
-		draw_radial_bleed(r, wake, 34.0, {220, 212, 196, 255}, 0.42)
+		col, specialized, power := ability_vfx_style(player, player.dash_slot)
+		if specialized {
+			draw_radial_bleed(r, wake, 38.0, col, 0.50)
+		} else if power > 0.001 {
+			draw_radial_bleed(r, wake, 26.0, col, 0.36 * power)
+		}
 	}
 }
 
@@ -668,42 +1030,101 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 // Pass 4: Crisp Full-Resolution 4-Color Chrome HUD + Chromatic Accents
 // -----------------------------------------------------------------------------
 
+render_world_spire_prompts :: proc(state: ^structs.Game_State, camera: rl.Camera2D, palette: Layer_Palette) {
+	c0 := palette_color(palette, 0, 220)
+	c2 := palette_color(palette, 2, 255)
+	c3 := palette_color(palette, 3, 255)
+
+	w := f32(states.screen_width())
+	h := f32(states.screen_height())
+
+	for i in 0 ..< state.spire_count {
+		spire := state.spires[i]
+		sp := rl.GetWorldToScreen2D({spire.pos.x, spire.pos.y - spire.radius * 3.5}, camera)
+		if sp.x < -120 || sp.x > w + 120 || sp.y < -60 || sp.y > h + 60 {
+			continue
+		}
+
+		col := spec_chromatic_color(spire.element)
+		elem_label := spec_name(spire.element)
+
+		diff := state.player.pos - spire.pos
+		in_range := (diff.x * diff.x + diff.y * diff.y) <= f32(structs.SPIRE_INTERACT_RADIUS) * f32(structs.SPIRE_INTERACT_RADIUS)
+
+		label: cstring
+		text_col := col
+		if spire.claimed {
+			label = fmt.ctprintf("%s SPIRE (DEPLETED)", elem_label)
+			text_col = c2
+		} else if !spire.guardian_defeated {
+			label = fmt.ctprintf("%s SPIRE — GUARDED", elem_label)
+		} else if in_range {
+			label = fmt.ctprintf("[E] INFUSE %s SPIRE", elem_label)
+			text_col = c3
+		} else {
+			label = fmt.ctprintf("%s SPIRE — UNLOCKED", elem_label)
+		}
+
+		tw := rl.MeasureText(label, 14)
+		bx := i32(sp.x) - tw / 2 - 8
+		by := i32(sp.y) - 10
+		rl.DrawRectangle(bx, by, tw + 16, 22, c0)
+		rl.DrawRectangleLines(bx, by, tw + 16, 22, c2 if spire.claimed else col)
+		rl.DrawText(label, bx + 8, by + 4, 14, text_col)
+	}
+}
+
 render_world_health_bars :: proc(state: ^structs.Game_State, camera: rl.Camera2D, palette: Layer_Palette) {
 	c0 := palette_color(palette, 0, 225)
 	c1 := palette_color(palette, 1, 245)
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
-	w := f32(structs.WINDOW_WIDTH)
-	h := f32(structs.WINDOW_HEIGHT)
+	w := f32(states.screen_width())
+	h := f32(states.screen_height())
 
-	// Enemy health bars (shown when damaged, or always for Elite/Boss so crowds stay uncluttered)
+	// Enemy health bars (shown when damaged, or always for Elite/Boss/Guardian so crowds stay uncluttered)
 	for i in 0 ..< state.enemy_count {
 		hp := state.enemies[i].hp
 		max_hp := state.enemies[i].max_hp
 		kind := state.enemies[i].kind
-		is_major := kind == .Elite_Vanguard || kind == .Boss
+		is_guardian := state.enemies[i].is_spire_guardian
+		is_major := kind == .Elite_Vanguard || kind == .Boss || is_guardian
 		if !is_major && hp >= max_hp - 0.01 {
 			continue
 		}
 
 		pos := state.enemies[i].pos
 		rad := state.enemies[i].radius
-		sp := rl.GetWorldToScreen2D({pos.x, pos.y - rad - (14.0 if kind == .Boss else 10.0)}, camera)
-		if sp.x < -40 || sp.x > w + 40 || sp.y < -20 || sp.y > h + 20 {
+		sp := rl.GetWorldToScreen2D({pos.x, pos.y - rad - (14.0 if (kind == .Boss || is_guardian) else 10.0)}, camera)
+		if sp.x < -50 || sp.x > w + 50 || sp.y < -30 || sp.y > h + 30 {
 			continue
 		}
 
-		bar_w: f32 = max(f32(26.0), rad * 2.4)
-		bar_h: f32 = 6.0 if kind == .Boss else 4.0
+		bar_w: f32 = max(f32(26.0), rad * (2.9 if is_guardian else 2.4))
+		bar_h: f32 = 6.0 if (kind == .Boss || is_guardian) else 4.0
 		bar_x := sp.x - bar_w * 0.5
 		bar_y := sp.y - bar_h * 0.5
 		hp_ratio := clamp(hp / max(max_hp, 1.0), 0.0, 1.0)
 
-		fill := BOSS_CHROMATIC_COLOR if kind == .Boss else (ELITE_CHROMATIC_COLOR if kind == .Elite_Vanguard else c3)
+		fill := c3
+		if is_guardian && state.enemies[i].spec_type != .None {
+			fill = spec_chromatic_color(state.enemies[i].spec_type)
+		} else if kind == .Boss {
+			fill = BOSS_CHROMATIC_COLOR
+		} else if kind == .Elite_Vanguard {
+			fill = ELITE_CHROMATIC_COLOR
+		}
+
 		rl.DrawRectangleRec({bar_x - 1, bar_y - 1, bar_w + 2, bar_h + 2}, c0)
 		rl.DrawRectangleRec({bar_x, bar_y, bar_w, bar_h}, c1)
 		rl.DrawRectangleRec({bar_x, bar_y, bar_w * hp_ratio, bar_h}, fill)
+
+		if is_guardian && state.enemies[i].spec_type != .None {
+			tag := fmt.ctprintf("%s GUARDIAN", spec_name(state.enemies[i].spec_type))
+			tw := rl.MeasureText(tag, 12)
+			rl.DrawText(tag, i32(sp.x) - tw / 2, i32(bar_y) - 15, 12, fill)
+		}
 	}
 
 	// Crisp world-space HP bar above player
@@ -727,6 +1148,8 @@ render_hud :: proc(state: ^structs.Game_State, theme: Layer_Theme) {
 	c2 := palette_color(p, 2, 255)
 	c3 := palette_color(p, 3, 255)
 
+	wave_left := states.wave_enemies_remaining(state)
+
 	// Top-Left 4-color chrome stats strip
 	wave_mult := structs.wave_strength_multiplier(state.wave)
 	stats_text := fmt.ctprintf(
@@ -734,7 +1157,7 @@ render_hud :: proc(state: ^structs.Game_State, theme: Layer_Theme) {
 		theme.name,
 		state.wave,
 		wave_mult,
-		state.enemy_count,
+		wave_left,
 		state.kill_count,
 		state.kill_quota,
 		rl.GetFPS(),
@@ -761,17 +1184,44 @@ render_hud :: proc(state: ^structs.Game_State, theme: Layer_Theme) {
 	hp_text_w := rl.MeasureText(hp_text, 14)
 	rl.DrawText(hp_text, hp_bar_x + (hp_bar_w - hp_text_w) / 2, hp_bar_y + 3, 14, c3)
 
-	// Mana Shield bar breaks the 4-color HUD when active (chromatic magical ward)
+	next_y := hp_bar_y + hp_bar_h + 8
+
+	// Mana Shield bar (4-color chrome at Lv.1, silver sheen as it levels up, chromatic when specialized)
 	if state.player.shield_timer > 0 && state.player.shield_hp > 0 {
-		sh_col, _, _ := ability_vfx_style(&state.player, state.player.shield_slot)
-		sh_y := hp_bar_y + hp_bar_h + 6
+		sh_col, sh_spec, sh_glow := ability_vfx_style(&state.player, state.player.shield_slot)
+		bar_col := sh_col if sh_spec else lerp_color(c3, sh_col, clamp(sh_glow * 2.0, 0.0, 0.85))
 		sh_ratio := clamp(state.player.shield_hp / max(state.player.shield_max_hp, 1.0), 0.0, 1.0)
-		rl.DrawRectangle(hp_bar_x - 1, sh_y - 1, hp_bar_w + 2, 10, c0)
-		rl.DrawRectangle(hp_bar_x, sh_y, i32(f32(hp_bar_w) * sh_ratio), 8, sh_col)
+		rl.DrawRectangle(hp_bar_x - 1, next_y - 1, hp_bar_w + 2, 10, c0)
+		rl.DrawRectangle(hp_bar_x, next_y, i32(f32(hp_bar_w) * sh_ratio), 8, bar_col)
+		next_y += 16
 	}
 
-	// Inter-wave gap countdown banner when the current wave has been cleared
-	if state.enemy_count == 0 {
+	// Subtle exploration cue when unclaimed Layer 1 Element Spires exist (no directional pointer)
+	unclaimed_spires := 0
+	unlocked_spires := 0
+	for i in 0 ..< state.spire_count {
+		if !state.spires[i].claimed {
+			unclaimed_spires += 1
+			if state.spires[i].guardian_defeated {
+				unlocked_spires += 1
+			}
+		}
+	}
+	if unclaimed_spires > 0 {
+		whisper: cstring
+		if unlocked_spires > 0 {
+			whisper = fmt.ctprintf("Unlocked Spire awaits infusion (%d active)", unclaimed_spires)
+		} else {
+			whisper = fmt.ctprintf("Elemental Spire resonates in the ruins (%d)", unclaimed_spires)
+		}
+		ww := rl.MeasureText(whisper, 14)
+		rl.DrawRectangle(14, next_y, ww + 14, 22, c0)
+		rl.DrawRectangleLines(14, next_y, ww + 14, 22, c2)
+		rl.DrawText(whisper, 21, next_y + 4, 14, c3 if unlocked_spires > 0 else c2)
+	}
+
+	// Inter-wave gap countdown banner when the current wave's enemies have been cleared
+	if wave_left == 0 {
 		render_wave_gap_banner(state, p)
 	}
 
@@ -790,13 +1240,13 @@ render_wave_gap_banner :: proc(state: ^structs.Game_State, palette: Layer_Palett
 
 	box_w: i32 = 340
 	box_h: i32 = 66
-	box_x := (structs.WINDOW_WIDTH - box_w) / 2
+	box_x := (states.screen_width() - box_w) / 2
 	box_y: i32 = 68
 
 	rl.DrawRectangle(box_x, box_y, box_w, box_h, c0)
 	rl.DrawRectangleLines(box_x, box_y, box_w, box_h, c2)
 
-	draw_centered_text(fmt.ctprintf("WAVE %d CLEARED", state.wave), box_y + 10, 22, c3)
+	draw_centered_text(fmt.ctprintf("WAVE %d CLEARED  (+%.0f HP)", state.wave, f32(structs.WAVE_CLEAR_HEAL)), box_y + 10, 20, c3)
 	draw_centered_text(
 		fmt.ctprintf("Next Wave (%d) in %.1fs", state.wave + 1, remaining),
 		box_y + 36,
@@ -826,8 +1276,8 @@ render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl
 	nearest: [MAX_NEAREST]Indicator_Entry
 	nearest_count := 0
 
-	w := f32(structs.WINDOW_WIDTH)
-	h := f32(structs.WINDOW_HEIGHT)
+	w := f32(states.screen_width())
+	h := f32(states.screen_height())
 
 	draw_indicator :: proc(state: ^structs.Game_State, idx: int, sp: rl.Vector2, w, h: f32, palette: Layer_Palette) {
 		center := [2]f32{w * 0.5, h * 0.5}
@@ -849,10 +1299,13 @@ render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl
 
 		kind := state.enemies[idx].kind
 		is_boss := kind == .Boss
+		is_guardian := state.enemies[idx].is_spire_guardian
 		is_elite := kind == .Elite_Vanguard
 
 		color := palette_color(palette, 3, 210)
-		if is_boss {
+		if is_guardian && state.enemies[idx].spec_type != .None {
+			color = spec_chromatic_color(state.enemies[idx].spec_type)
+		} else if is_boss {
 			color = BOSS_CHROMATIC_COLOR
 		} else if is_elite {
 			color = ELITE_CHROMATIC_COLOR
@@ -862,8 +1315,8 @@ render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl
 			color = palette_color(palette, 2, 225)
 		}
 
-		tip_len: f32 = 12.0 if is_boss else (10.0 if is_elite else 8.0)
-		half_w: f32 = 7.5 if is_boss else (6.0 if is_elite else 5.0)
+		tip_len: f32 = 12.0 if (is_boss || is_guardian) else (10.0 if is_elite else 8.0)
+		half_w: f32 = 7.5 if (is_boss || is_guardian) else (6.0 if is_elite else 5.0)
 
 		tip := edge_pos + dir * tip_len
 		base := edge_pos - dir * (tip_len * 0.5)
@@ -871,12 +1324,20 @@ render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl
 		right := base + perp * half_w
 
 		rl.DrawTriangle({tip.x, tip.y}, {left.x, left.y}, {right.x, right.y}, color)
-		if is_boss || is_elite {
+		if is_boss || is_elite || is_guardian {
 			rl.DrawTriangleLines({tip.x, tip.y}, {left.x, left.y}, {right.x, right.y}, palette_color(palette, 3))
 		}
 	}
 
 	for i in 0 ..< state.enemy_count {
+		// Hide undiscovered Spire Guardians from edge arrows so the player must search for Spires
+		if state.enemies[i].is_spire_guardian {
+			s_idx := state.enemies[i].spire_idx
+			if s_idx >= 0 && s_idx < state.spire_count && !state.spires[s_idx].discovered {
+				continue
+			}
+		}
+
 		pos := state.enemies[i].pos
 		rad := state.enemies[i].radius
 		sp := rl.GetWorldToScreen2D({pos.x, pos.y}, camera)
@@ -884,7 +1345,7 @@ render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl
 			continue
 		}
 
-		if state.enemies[i].kind == .Boss {
+		if state.enemies[i].kind == .Boss || state.enemies[i].is_spire_guardian {
 			draw_indicator(state, i, sp, w, h, palette)
 			continue
 		}
@@ -930,7 +1391,7 @@ category_label :: proc(cat: structs.Ability_Category) -> cstring {
 	return ""
 }
 
-// 4-color UI chrome color per category (Magical subtly breaks into arcane violet on menus)
+// 4-color UI chrome color per category (all unspecialized abilities remain grounded in the 4-color world)
 category_ui_accent :: proc(cat: structs.Ability_Category, palette: Layer_Palette) -> rl.Color {
 	switch cat {
 	case .None:
@@ -938,7 +1399,7 @@ category_ui_accent :: proc(cat: structs.Ability_Category, palette: Layer_Palette
 	case .Physical:
 		return palette_color(palette, 3) // Stark bone/steel
 	case .Magical:
-		return {172, 96, 255, 255}       // Chromatic arcane violet
+		return lerp_color(palette_color(palette, 2), palette_color(palette, 3), 0.55) // Pale silver-stone
 	case .Utility:
 		return palette_color(palette, 2) // Weathered stone
 	}
@@ -1043,8 +1504,8 @@ render_skill_bar :: proc(player: ^structs.Player, palette: Layer_Palette) {
 	slot_size: i32 = 64
 	slot_gap: i32 = 14
 	total_w := i32(count) * slot_size + i32(count - 1) * slot_gap
-	start_x := (structs.WINDOW_WIDTH - total_w) / 2
-	bar_y: i32 = structs.WINDOW_HEIGHT - slot_size - 22
+	start_x := (states.screen_width() - total_w) / 2
+	bar_y: i32 = states.screen_height() - slot_size - 22
 
 	// 4-color chrome backing panel behind all skill slots
 	panel_pad: i32 = 10
@@ -1068,10 +1529,12 @@ render_skill_bar :: proc(player: ^structs.Player, palette: Layer_Palette) {
 		sx := start_x + i32(i) * (slot_size + slot_gap)
 		sy := bar_y
 
-		// Unspecialized physical/utility slots stay strictly 4-color; specialized or magical slots break into chromatic color
-		vfx_col, is_chromatic, _ := ability_vfx_style(player, i)
-		accent := vfx_col if is_chromatic else c2
-		border_col := vfx_col if (ability.spec_type != .None || is_chromatic) else c2
+		// Unspecialized Lv.1 stays strictly 4-color chrome; leveling adds a subtle silver-tinted sheen;
+		// only specialized abilities break into full chromatic elemental color.
+		vfx_col, is_specialized, glow := ability_vfx_style(player, i)
+		silver_mix := clamp(glow * 2.2, f32(0.0), f32(0.85))
+		accent := vfx_col if is_specialized else lerp_color(c2, vfx_col, silver_mix)
+		border_col := vfx_col if is_specialized else lerp_color(c2, vfx_col, silver_mix)
 
 		// Slot background
 		rl.DrawRectangle(sx, sy, slot_size, slot_size, c1)
@@ -1180,31 +1643,35 @@ upgrade_focus_desc :: proc(id: structs.Ability_Id, f: structs.Upgrade_Focus) -> 
 }
 
 render_upgrade_select :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
+	sw := states.screen_width()
+	sh := states.screen_height()
+	y_off := states.ui_offset_y()
+
 	c0 := palette_color(palette, 0, 215)
 	c1 := palette_color(palette, 1, 245)
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
 	// Dark charcoal veil over paused combat
-	rl.DrawRectangle(0, 0, structs.WINDOW_WIDTH, structs.WINDOW_HEIGHT, c0)
+	rl.DrawRectangle(0, 0, sw, sh, c0)
 
 	slot := state.upgrade_select_slot
 	if slot < 0 || slot >= state.player.ability_count do return
 
 	ability := state.player.abilities[slot]
 	def := abilities.ABILITY_DEFS[ability.id]
-	vfx_col, is_chromatic, _ := ability_vfx_style(&state.player, slot)
-	accent := vfx_col if is_chromatic else c3
+	vfx_col, is_specialized, glow := ability_vfx_style(&state.player, slot)
+	accent := vfx_col if is_specialized else lerp_color(c3, vfx_col, clamp(glow * 1.6, 0.0, 0.75))
 
 	draw_centered_text(
 		fmt.ctprintf("%s REACHED LEVEL %d!", def.name, ability.level),
-		160,
+		y_off + 160,
 		36,
 		accent,
 	)
 	draw_centered_text(
 		"Choose what future level-ups will improve:",
-		212,
+		y_off + 212,
 		20,
 		c2,
 	)
@@ -1230,7 +1697,7 @@ render_upgrade_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 
 	draw_centered_text(
 		"A/D or Arrows = Select | 1-4 / ENTER / Click = Confirm",
-		structs.WINDOW_HEIGHT - 56,
+		sh - 56,
 		18,
 		c2,
 	)
@@ -1238,45 +1705,105 @@ render_upgrade_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 
 draw_centered_text :: proc(text: cstring, y: i32, font_size: i32, color: rl.Color) {
 	w := rl.MeasureText(text, font_size)
-	rl.DrawText(text, (structs.WINDOW_WIDTH - w) / 2, y, font_size, color)
+	rl.DrawText(text, (states.screen_width() - w) / 2, y, font_size, color)
 }
 
 render_menu :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
+	sw := states.screen_width()
+	sh := states.screen_height()
+	y_off := states.ui_offset_y()
+
 	c0 := palette_color(palette, 0, 140)
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
-	rl.DrawRectangle(0, 0, structs.WINDOW_WIDTH, structs.WINDOW_HEIGHT, c0)
+	rl.DrawRectangle(0, 0, sw, sh, c0)
 
-	draw_centered_text("PROJECT DESCENT", 180, 56, c3)
-	draw_centered_text("Action Roguelike Prototype", 250, 22, c2)
+	draw_centered_text("PROJECT DESCENT", y_off + 180, 56, c3)
+	draw_centered_text("Action Roguelike Prototype", y_off + 250, 22, c2)
 
-	options := [2]cstring{"START RUN", "QUIT"}
+	options := [3]cstring{"START RUN", "SETTINGS", "QUIT"}
 	for i in 0 ..< len(options) {
 		selected := state.menu_selection == i
 		label := fmt.ctprintf("> %s <", options[i]) if selected else options[i]
 		color := c3 if selected else c2
-		draw_centered_text(label, 360 + i32(i) * 48, 28, color)
+		draw_centered_text(label, y_off + 344 + i32(i) * 48, 28, color)
 	}
 
 	draw_centered_text(
-		"W/S or Arrow Keys = Select | ENTER / SPACE = Confirm",
-		structs.WINDOW_HEIGHT - 48,
+		"W/S or Arrow Keys = Select | ENTER / SPACE = Confirm | F11 = Fullscreen",
+		sh - 48,
+		18,
+		c2,
+	)
+}
+
+render_settings :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
+	sw := states.screen_width()
+	sh := states.screen_height()
+	y_off := states.ui_offset_y()
+
+	c0 := palette_color(palette, 0, 205)
+	c1 := palette_color(palette, 1, 245)
+	c2 := palette_color(palette, 2, 255)
+	c3 := palette_color(palette, 3, 255)
+
+	rl.DrawRectangle(0, 0, sw, sh, c0)
+
+	draw_centered_text("SETTINGS", y_off + 190, 48, c3)
+
+	// Row 0: Fullscreen Yes/No
+	fs_rect := states.settings_row_rect(0)
+	fs_sel := state.settings_selection == 0
+	rl.DrawRectangleRec(fs_rect, c1 if fs_sel else palette_color(palette, 0, 240))
+	rl.DrawRectangleLinesEx(fs_rect, 2.5 if fs_sel else 1.5, c3 if fs_sel else c2)
+
+	fs_rx := i32(fs_rect.x)
+	fs_ry := i32(fs_rect.y)
+	rl.DrawText("FULLSCREEN", fs_rx + 22, fs_ry + 15, 24, c3 if fs_sel else c2)
+
+	val_str: cstring = "< YES >" if state.fullscreen else "< NO >"
+	val_w := rl.MeasureText(val_str, 24)
+	rl.DrawText(val_str, fs_rx + i32(fs_rect.width) - val_w - 22, fs_ry + 15, 24, c3 if (fs_sel || state.fullscreen) else c2)
+
+	// Row 1: Back
+	back_rect := states.settings_row_rect(1)
+	back_sel := state.settings_selection == 1
+	rl.DrawRectangleRec(back_rect, c1 if back_sel else palette_color(palette, 0, 240))
+	rl.DrawRectangleLinesEx(back_rect, 2.5 if back_sel else 1.5, c3 if back_sel else c2)
+
+	back_label: cstring = "> BACK <" if back_sel else "BACK"
+	back_w := rl.MeasureText(back_label, 24)
+	rl.DrawText(
+		back_label,
+		i32(back_rect.x) + (i32(back_rect.width) - back_w) / 2,
+		i32(back_rect.y) + 15,
+		24,
+		c3 if back_sel else c2,
+	)
+
+	draw_centered_text(
+		"W/S = Select | A/D / ENTER / Click = Toggle | ESC = Back",
+		sh - 48,
 		18,
 		c2,
 	)
 }
 
 render_loadout_select :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
+	sw := states.screen_width()
+	sh := states.screen_height()
+	y_off := states.ui_offset_y()
+
 	c0 := palette_color(palette, 0, 240)
 	c1 := palette_color(palette, 1, 245)
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
-	draw_centered_text("CHOOSE YOUR STARTING 3 ABILITIES", 22, 32, c3)
+	draw_centered_text("CHOOSE YOUR STARTING 3 ABILITIES", y_off + 22, 32, c3)
 	draw_centered_text(
 		fmt.ctprintf("Selected: %d / %d  (All abilities start unspecialized)", state.selected_loadout_count, structs.STARTING_ABILITY_COUNT),
-		58,
+		y_off + 58,
 		16,
 		c2,
 	)
@@ -1286,8 +1813,8 @@ render_loadout_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 	slot_h: i32 = 64
 	slot_gap: i32 = 24
 	slots_total_w := i32(structs.STARTING_ABILITY_COUNT) * slot_w + i32(structs.STARTING_ABILITY_COUNT - 1) * slot_gap
-	slots_start_x := (structs.WINDOW_WIDTH - slots_total_w) / 2
-	slots_y: i32 = 90
+	slots_start_x := (sw - slots_total_w) / 2
+	slots_y: i32 = y_off + 90
 
 	for i in 0 ..< structs.STARTING_ABILITY_COUNT {
 		sx := slots_start_x + i32(i) * (slot_w + slot_gap)
@@ -1388,33 +1915,114 @@ render_loadout_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 
 	draw_centered_text(
 		"WASD / Arrows = Move | SPACE / Click = Toggle | BACKSPACE = Remove | ENTER = Start | ESC = Back",
-		structs.WINDOW_HEIGHT - 36,
+		sh - 36,
 		16,
 		c2,
 	)
 }
 
 render_pause :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
+	sw := states.screen_width()
+	sh := states.screen_height()
+	y_off := states.ui_offset_y()
+
 	c0 := palette_color(palette, 0, 200)
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
 	// Dark charcoal veil over paused world
-	rl.DrawRectangle(0, 0, structs.WINDOW_WIDTH, structs.WINDOW_HEIGHT, c0)
+	rl.DrawRectangle(0, 0, sw, sh, c0)
 
-	draw_centered_text("PAUSED", 200, 48, c3)
+	draw_centered_text("PAUSED", y_off + 190, 48, c3)
 
-	options := [3]cstring{"RESUME", "RESTART RUN", "MAIN MENU"}
+	options := [4]cstring{"RESUME", "SETTINGS", "RESTART RUN", "MAIN MENU"}
 	for i in 0 ..< len(options) {
 		selected := state.pause_selection == i
 		label := fmt.ctprintf("> %s <", options[i]) if selected else options[i]
 		color := c3 if selected else c2
-		draw_centered_text(label, 310 + i32(i) * 44, 26, color)
+		draw_centered_text(label, y_off + 296 + i32(i) * 44, 26, color)
 	}
 
 	draw_centered_text(
 		"W/S or Arrow Keys = Select | ENTER / SPACE = Confirm | ESC / P = Resume",
-		structs.WINDOW_HEIGHT - 48,
+		sh - 48,
+		18,
+		c2,
+	)
+}
+
+render_spire_select :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
+	s_idx := state.active_spire_idx
+	if s_idx < 0 || s_idx >= state.spire_count do return
+
+	sw := states.screen_width()
+	sh := states.screen_height()
+	y_off := states.ui_offset_y()
+
+	spire := state.spires[s_idx]
+	elem := spire.element
+	elem_col := spec_chromatic_color(elem)
+	elem_label := spec_name(elem)
+
+	c0 := palette_color(palette, 0, 220)
+	c1 := palette_color(palette, 1, 245)
+	c2 := palette_color(palette, 2, 255)
+	c3 := palette_color(palette, 3, 255)
+
+	rl.DrawRectangle(0, 0, sw, sh, c0)
+
+	draw_centered_text(fmt.ctprintf("%s ELEMENT SPIRE", elem_label), y_off + 140, 40, elem_col)
+	draw_centered_text(spec_summary(elem), y_off + 192, 18, c3)
+	draw_centered_text("Choose an eligible ability to infuse:", y_off + 232, 18, c2)
+
+	count := state.player.ability_count
+	for i in 0 ..< count {
+		ab := state.player.abilities[i]
+		def := abilities.ABILITY_DEFS[ab.id]
+		rect := states.spire_ability_card_rect(i, count)
+		is_cursor := state.spire_select_cursor == i
+		eligible := abilities.can_accept_specialization(ab.id, elem)
+		can_afford := eligible && (ab.spec_type == .None || ab.level > 1)
+
+		bg := c1 if (is_cursor && can_afford) else palette_color(palette, 0, 240)
+		border := elem_col if (is_cursor && can_afford) else (c2 if can_afford else c1)
+		rl.DrawRectangleRec(rect, bg)
+		rl.DrawRectangleLinesEx(rect, 3.0 if is_cursor else 1.5, border)
+
+		rx := i32(rect.x)
+		ry := i32(rect.y)
+
+		icon_accent := elem_col if can_afford else c1
+		draw_ability_icon(ab.id, rx + 28, ry + 32, icon_accent, c3 if eligible else c2)
+
+		rl.DrawText(fmt.ctprintf("[%d] %s", i + 1, def.name), rx + 54, ry + 14, 18, c3 if eligible else c2)
+		cur_spec_str := fmt.ctprintf("Lv.%d | %s", ab.level, spec_name(ab.spec_type)) if ab.spec_type != .None else fmt.ctprintf("Lv.%d | Unspecialized", ab.level)
+		rl.DrawText(cur_spec_str, rx + 54, ry + 38, 13, spec_chromatic_color(ab.spec_type) if ab.spec_type != .None else c2)
+
+		preview_line := ability_spec_preview(ab.id, elem)
+		rl.DrawText(preview_line, rx + 14, ry + 68, 12, c3 if eligible else c2)
+
+		status_line: cstring
+		status_col := elem_col
+		if !eligible {
+			status_line = "Cannot take basic elements"
+			status_col = c2
+		} else if ab.spec_type == .None {
+			status_line = fmt.ctprintf("FREE -> Infuse %s (Tier 1)", elem_label)
+		} else if ab.level <= 1 {
+			status_line = "Requires Lv. 2+ to pay 1 level"
+			status_col = c2
+		} else if ab.spec_type == elem {
+			status_line = fmt.ctprintf("Cost: 1 Level -> Tier %d", ab.spec_tier + 1)
+		} else {
+			status_line = fmt.ctprintf("Cost: 1 Level -> Overwrite %s", elem_label)
+		}
+		rl.DrawText(status_line, rx + 14, ry + 104, 14, status_col)
+	}
+
+	draw_centered_text(
+		"A/D or Arrows = Select | 1-3 / ENTER / Click = Infuse | ESC = Leave Spire",
+		sh - 56,
 		18,
 		c2,
 	)

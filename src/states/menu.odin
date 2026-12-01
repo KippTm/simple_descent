@@ -7,7 +7,7 @@ import "../structs"
 // Main Menu State
 // -----------------------------------------------------------------------------
 
-MENU_OPTION_COUNT :: 2
+MENU_OPTION_COUNT :: 3
 
 update_menu :: proc(state: ^structs.Game_State) {
 	if rl.IsKeyPressed(.W) || rl.IsKeyPressed(.UP) {
@@ -22,7 +22,9 @@ update_menu :: proc(state: ^structs.Game_State) {
 		case 0: // Start Run -> Loadout Selection (no default loadout)
 			clear_loadout(state)
 			change_state(state, .Loadout_Select)
-		case 1: // Quit
+		case 1: // Settings
+			open_settings(state, .Menu)
+		case 2: // Quit
 			state.should_quit = true
 		}
 	}

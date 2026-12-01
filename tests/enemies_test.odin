@@ -16,7 +16,7 @@ test_enemy_tiers_strictly_stronger_from_base :: proc(t: ^testing.T) {
 	testing.expect_value(t, base.base_hp, f32(40.0))
 	testing.expect_value(t, base.base_damage, f32(12.0))
 	testing.expect_value(t, base.radius, f32(10.0))
-	testing.expect_value(t, base.xp_reward, f32(5.0))
+	testing.expect_value(t, base.xp_reward, f32(1.2))
 
 	// Every successive tier must be strictly stronger in HP, damage, and XP
 	ordered := [?]structs.Enemy_Kind{
@@ -343,15 +343,28 @@ test_wave_spawns_more_enemies_spread_out :: proc(t: ^testing.T) {
 	entities.init_player(&state.player)
 	state.player.pos = {0, 0}
 
-	// Verify larger and strictly increasing wave counts
+	// Verify larger and strictly increasing wave counts & min group size >= 5
 	c1 := states.wave_enemy_count(1)
 	c2 := states.wave_enemy_count(2)
 	c3 := states.wave_enemy_count(3)
 	c5 := states.wave_enemy_count(5)
-	testing.expect(t, c1 >= 12, "Expected Wave 1 to have at least 12 enemies")
+	testing.expect(t, c1 >= 20, "Expected Wave 1 to have at least 20 enemies")
 	testing.expect(t, c2 > c1 && c3 > c2 && c5 > c3, "Expected enemy count to scale up per wave")
 
-	// Spawn Wave 2 and verify radial bounds and wide spread between enemies
+	for wave in 1 ..= 10 {
+		total := states.wave_enemy_count(wave)
+		sizes, g_count := states.plan_wave_group_sizes(total)
+		testing.expect(t, g_count >= 1, "Expected at least 1 enemy group")
+		sum := 0
+		for g in 0 ..< g_count {
+			testing.expect(t, sizes[g] >= structs.WAVE_GROUP_MIN_SIZE, "Expected every enemy group to have at least 5 enemies")
+			sum += sizes[g]
+		}
+		testing.expect_value(t, sum, total)
+	}
+
+	// Spawn Wave 2 on Layer 1 and verify radial bounds and wide spread between enemies
+	state.stage = 1
 	state.wave = 2
 	state.enemy_count = 0
 	states.spawn_wave(state)
@@ -359,20 +372,158 @@ test_wave_spawns_more_enemies_spread_out :: proc(t: ^testing.T) {
 
 	max_allowed := states.wave_spawn_max_dist(2)
 	max_seen_dist: f32 = 0
-	min_pair_dist: f32 = 1e30
 
 	for i in 0 ..< state.enemy_count {
 		d := linalg.distance(state.player.pos, state.enemies[i].pos)
 		testing.expect(t, d >= f32(structs.WAVE_SPAWN_MIN_DIST) - 0.01, "Expected enemy outside minimum spawn radius")
 		testing.expect(t, d <= max_allowed + 0.01, "Expected enemy inside maximum spawn radius")
 		if d > max_seen_dist do max_seen_dist = d
-
-		for j in i + 1 ..< state.enemy_count {
-			pd := linalg.distance(state.enemies[i].pos, state.enemies[j].pos)
-			if pd < min_pair_dist do min_pair_dist = pd
-		}
 	}
 
-	testing.expect(t, max_seen_dist > 600.0, "Expected wave enemies to spread well beyond the old 480px ring")
-	testing.expect(t, min_pair_dist >= f32(structs.WAVE_SPAWN_MIN_SPACING) - 0.01, "Expected enemies to respect minimum spacing")
+	testing.expect(t, max_seen_dist > 800.0, "Expected wave enemy groups to spread far across the arena")
+}
+
+@(test)
+test_element_spires_layer1_wave5_and_guardian_unlock :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	entities.init_player(&state.player, {.Reflect, .Dash, .Mend})
+	state.player.pos = {0, 0}
+	state.stage = 1
+
+	// Waves 1..4 must NEVER spawn element spires
+	for w in 1 ..< structs.SPIRE_MIN_WAVE {
+		state.wave = w
+		state.enemy_count = 0
+		states.spawn_wave(state)
+		testing.expect_value(t, state.spire_count, 0)
+	}
+
+	// Wave 5 on Layer 1 spawns a Basic Element Spire (Fire/Water/Earth/Wind ONLY) far out with a strong Guardian
+	state.wave = structs.SPIRE_MIN_WAVE
+	state.enemy_count = 0
+	states.spawn_wave(state)
+	testing.expect_value(t, state.spire_count, 1)
+
+	spire := state.spires[0]
+	testing.expect(t, structs.is_basic_element(spire.element), "Expected Layer 1 Spire to be Fire, Water, Earth, or Wind")
+	testing.expect_value(t, spire.guardian_defeated, false)
+	testing.expect_value(t, spire.claimed, false)
+	testing.expect(
+		t,
+		linalg.distance(state.player.pos, spire.pos) >= f32(structs.SPIRE_SPAWN_MIN_DIST) - 0.01,
+		"Expected Spire to spawn far away so player must search for it",
+	)
+
+	// Locate the Spire Guardian and verify specialization & high HP
+	guardian_idx := -1
+	for i in 0 ..< state.enemy_count {
+		if state.enemies[i].is_spire_guardian && state.enemies[i].spire_idx == 0 {
+			guardian_idx = i
+			break
+		}
+	}
+	testing.expect(t, guardian_idx >= 0, "Expected Spire to spawn a defending Guardian")
+	guardian := state.enemies[guardian_idx]
+	testing.expect_value(t, guardian.spec_type, spire.element)
+	testing.expect(
+		t,
+		guardian.max_hp > structs.ENEMY_DEFS[.Elite_Vanguard].base_hp * 2.0,
+		"Expected Spire Guardian to be significantly harder to kill than normal mobs",
+	)
+
+	// Spire cannot be infused before defeating its Guardian
+	state.player.pos = spire.pos
+	testing.expect_value(t, states.find_interactable_spire(state), -1)
+
+	// Defeat the Guardian -> Spire unlocks and can infuse eligible abilities (Reflect, Dash), rejecting Mend
+	state.enemies[guardian_idx].hp = 0
+	entities.grid_rebuild(state)
+	entities.update_enemies(state, 1.0 / 60.0)
+	testing.expect_value(t, state.spires[0].guardian_defeated, true)
+	testing.expect_value(t, states.find_interactable_spire(state), 0)
+
+	states.open_spire_select(state, 0)
+	testing.expect_value(t, state.current_state, structs.State_Kind.Spire_Select)
+
+	// Slot 2 is Mend -> cannot take basic elements on Layer 1
+	testing.expect_value(t, states.try_infuse_from_active_spire(state, 2), false)
+	testing.expect_value(t, state.spires[0].claimed, false)
+
+	// Slot 0 is Reflect -> accepts Layer 1 basic element and claims the Spire
+	testing.expect_value(t, states.try_infuse_from_active_spire(state, 0), true)
+	testing.expect_value(t, state.spires[0].claimed, true)
+	testing.expect_value(t, state.player.abilities[0].spec_type, spire.element)
+	testing.expect_value(t, state.player.abilities[0].spec_tier, 1)
+	testing.expect_value(t, state.current_state, structs.State_Kind.Playing)
+
+	// Layer 2 (stage = 2) must NOT spawn Layer 1 basic element spires
+	state.stage = 2
+	prev_spires := state.spire_count
+	state.wave = 7
+	states.maybe_spawn_wave_spire(state)
+	testing.expect_value(t, state.spire_count, prev_spires)
+}
+
+@(test)
+test_wave_clear_slight_heal_once_per_wave :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	entities.init_player(&state.player)
+	state.wave = 1
+	state.last_healed_wave = 0
+	state.enemy_count = 0
+	state.player.hp = 60.0
+
+	// First tick with 0 wave enemies heals once by WAVE_CLEAR_HEAL (10 HP)
+	states.update_wave_progression(state, 1.0)
+	testing.expect_value(t, state.player.hp, f32(60.0 + structs.WAVE_CLEAR_HEAL))
+
+	// Subsequent ticks during the same inter-wave gap must NOT heal again
+	states.update_wave_progression(state, 1.0)
+	testing.expect_value(t, state.player.hp, f32(60.0 + structs.WAVE_CLEAR_HEAL))
+
+	// Clearing Wave 2 heals once more, clamped at max_hp
+	states.update_wave_progression(state, structs.WAVE_GAP_DURATION) // spawns Wave 2
+	testing.expect_value(t, state.wave, 2)
+	state.enemy_count = 0
+	state.player.hp = state.player.max_hp - 4.0
+	states.update_wave_progression(state, 0.5)
+	testing.expect_value(t, state.player.hp, state.player.max_hp)
+}
+
+@(test)
+test_aggro_range_increases_per_wave_and_xp_is_toned_down :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	entities.init_player(&state.player, {.Sweep, .Mana_Bolt, .Dash})
+	state.player.pos = {0, 0}
+
+	// Verify aggro multiplier grows across waves and caps cleanly
+	testing.expect_value(t, structs.wave_aggro_multiplier(1), f32(1.0))
+	testing.expect(t, structs.wave_aggro_multiplier(5) > structs.wave_aggro_multiplier(1), "Expected higher aggro range on later waves")
+
+	// Enemy at base_aggro + 50px is outside Wave 1 range, but inside Wave 5 range (+24%)
+	chaser_def := structs.ENEMY_DEFS[.Basic_Chaser]
+	test_pos := [2]f32{chaser_def.aggro_range + 50.0, 0}
+
+	state.wave = 1
+	entities.spawn_enemy(state, test_pos, .Basic_Chaser)
+	entities.grid_rebuild(state)
+	entities.update_enemies(state, 1.0 / 60.0)
+	testing.expect_value(t, state.enemies[0].pos, test_pos)
+
+	state.wave = 5
+	for _ in 0 ..< 15 {
+		entities.grid_rebuild(state)
+		entities.update_enemies(state, 1.0 / 60.0)
+	}
+	testing.expect(t, state.enemies[0].pos.x < test_pos.x - 5.0, "Expected enemy to detect and pursue player at longer range on Wave 5")
+
+	// Verify toned-down XP per kill and horde wave XP dampening
+	testing.expect(t, structs.ENEMY_DEFS[.Basic_Chaser].xp_reward <= 2.0, "Expected toned-down Basic_Chaser XP")
+	testing.expect(t, structs.wave_xp_multiplier(6) < structs.wave_xp_multiplier(1), "Expected wave XP dampening on denser later waves")
 }

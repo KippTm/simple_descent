@@ -14,8 +14,9 @@ KNIFE_THROW_DEF :: structs.Ability_Def {
 	short_desc      = "Throws a piercing knife that returns to you.",
 	category        = .Physical,
 	cooldown_time   = 0.75,
-	default_focus   = .Damage,
-	allowed_focuses = {.Damage, .Range, .Projectiles},
+	default_focus          = .Damage,
+	allowed_focuses        = {.Damage, .Range, .Projectiles},
+	accepts_basic_elements = true,
 }
 
 KNIFE_BASE_DAMAGE  :: 12.0

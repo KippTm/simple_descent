@@ -14,8 +14,9 @@ MANA_NOVA_DEF :: structs.Ability_Def {
 	short_desc      = "High-cooldown 360-degree ring of damage and force.",
 	category        = .Magical,
 	cooldown_time   = 4.50,
-	default_focus   = .Damage,
-	allowed_focuses = {.Damage, .Range},
+	default_focus          = .Damage,
+	allowed_focuses        = {.Damage, .Range},
+	accepts_basic_elements = true,
 }
 
 MANA_NOVA_BASE_DAMAGE :: 24.0

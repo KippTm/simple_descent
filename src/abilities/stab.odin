@@ -14,8 +14,9 @@ STAB_DEF :: structs.Ability_Def {
 	short_desc      = "Deep, narrow straight thrust with high reach.",
 	category        = .Physical,
 	cooldown_time   = 0.55,
-	default_focus   = .Damage,
-	allowed_focuses = {.Damage, .Range},
+	default_focus          = .Damage,
+	allowed_focuses        = {.Damage, .Range},
+	accepts_basic_elements = true,
 }
 
 STAB_BASE_DAMAGE :: 18.0

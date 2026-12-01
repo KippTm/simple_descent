@@ -23,21 +23,27 @@
   * XP is gained purely through successful execution (e.g., landing a hit, blocking damage, dodging an attack).
   * XP required for the next level follows a simple curve: TBD.
   * On level-up, the ability's primary stat scales by a flat percentage or similar. 
-* **Specialization (via Monuments & Chance Encounters):**
-  * Raw leveling makes an ability *stronger*; specialization makes it *different*. Specializations are earned separately, at Monuments (see 2.2), and applied as data-driven modifiers (e.g. on-hit burn, slow-on-hit, lifesteal) layered on top of the ability's base behavior.
-  * A shared pool of ~4–6 specialization types (e.g. Blood, Ice, Fire, Storm) is reused across all abilities, so specialization content stays data-driven rather than bespoke per ability.
+* **Specialization (via Layer-Specific Element Spires & Monuments):**
+  * Raw leveling makes an ability *stronger*; specialization makes it *different*. Specializations are earned at world **Spires** (and later Monuments, see 2.2) and applied as data-driven modifiers layered on top of the ability's base behavior.
+  * **Layer 1 Basic Element Spires (Exclusive to Layer 1):** Layer 1 features **only** the four basic element spires — **Fire**, **Water**, **Earth**, and **Wind** — and no other specialization spires. Deeper layers (Layer 2+) may introduce distinct spire types and advanced specializations (e.g., Blood, Ice, Storm).
+  * **Ability Eligibility & Utility Creativity:** Almost all abilities (11 of 12, including `Reflect`, `Dash`, `Haste`, and `Mana Shield`) can take on Layer 1 basic elements; only `Mend` is unable to take any specialization on Layer 1. Defensive and utility abilities gain creative elemental mechanics rather than flat stat bumps (e.g., **Fire Dash** leaves a burning fire trail behind the player, **Water Dash** leaves slowing tidal pools, **Earth Dash** triggers seismic takeoff/landing slams, **Wind Dash** surges with gale gusts; **Reflect**, **Haste**, and **Mana Shield** similarly manifest elemental counter-bursts, infused reflected bolts, trails, wakes, tremors, or barriers). See [specializations.md](specializations.md) for the complete skill-by-skill breakdown.
 * **Rules:**
   * Each ability holds **exactly one specialization slot**, not multiple.
-  * The first monument interaction for an ability is free — it sets tier = 1 on whichever specialization type the monument grants. No level cost.
-  * Every subsequent specialization action on that ability — whether deepening the same specialization to a higher tier, or overwriting it with a different type — costs ability levels equal to the tiers gained. This keeps the trade-off symmetric and the formula trivial.
+  * The first specialization on an eligible ability is free — it sets `tier = 1` on the spire's element. No level cost.
+  * Every subsequent specialization action on that ability — whether deepening the same element to a higher tier, or overwriting it with a different element — costs ability levels equal to the tiers gained. This keeps the trade-off symmetric and the formula trivial.
   * The specialization's effect magnitude scales with both tier and the ability's current level, so leveling up still matters even after you've specialized — it's just now in tension with tier depth instead of being purely additive.
 
-### 2.2 The Environment & Monuments
-* **World Generation:** Perpetual, open 2D arenas.
-* **Interactive Monuments:** Procedurally spawned structures that grant a specialization to an ability. Three trigger types, all producing the same output (`grantSpecialization(player, ability, tier)`):
-  * **Proximity Monuments:** Stand in a radius for N seconds. Grants 1 specialization tier. Low risk, but time exposure to nearby mobs.
-  * **Sacrifice Monuments:** Instant trade for an immediate cost (e.g. 30% current HP for a Blood specialization, a momentary movement-speed slow for an Ice specialization). Grants 1 tier instantly, no time spent.
-  * **Skill-Check Monuments / Chance Encounters:** Trigger a challenge (timed dodge sequence, surviving a mini-horde, precision timing). Grants 2 tiers at once, or unlocks a rarer specialization unavailable elsewhere. Highest risk, highest reward.
+### 2.2 The Environment, Element Spires & Monuments
+* **World Generation:** Perpetual, open 2D arenas rendered in a decaying 4-color layer palette where chromatic specializations and elites bleed color onto the terrain (see [art.md](art.md)).
+* **Wave Pacing & Enemy Packs:** Enemies spawn in spread-out packs (minimum group size 5) across the arena and only pursue the player within their aggro range, with a breather gap between waves.
+* **Layer 1 Basic Element Spires:**
+  * Appear **no earlier than Wave 5**, spawning far across the arena so the player must actively search the ruins to discover them.
+  * Layer 1 exclusively spawns **Fire**, **Water**, **Earth**, and **Wind** spires (Layer 2+ may introduce different spire pools).
+  * Every Spire is sealed and defended by an **Elemental Spire Guardian** infused with that Spire's specialization — significantly harder to kill than normal mobs and wielding elemental hazards/attacks. Defeating the Guardian unlocks the Spire for infusion (`[E]`).
+* **Additional Monument Archetypes (Planned / Higher Layers):**
+  * **Proximity Monuments:** Stand in a radius for N seconds to earn a specialization tier.
+  * **Sacrifice Monuments:** Instant trade for an immediate cost (e.g. HP or movement penalty).
+  * **Skill-Check Monuments / Chance Encounters:** Trigger a timed challenge for deeper tiers or unlocking 4th/5th/6th ability slots.
 * **New Abilities:** The *only* way to gain a 4th, 5th, or 6th ability during a run is by completing Monument challenges.
 
 ### 2.3 The Loop (The Teleporter System)

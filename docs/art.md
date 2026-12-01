@@ -223,6 +223,6 @@ destroy_renderer :: proc(r: ^Renderer) {
 ## 6. Next Implementation Milestones
 
 1. **Grayscale Asset Conversion:** Build a small script to quantize prototype tiles/sprites into 4 exact luminance bands (`0, 85, 170, 255`) so `palette_swap.fs` maps cleanly without stray mid-tones.
-2. **Specialization Color Table:** Define a small enum-indexed table of specialization colors (e.g., `Arcane`, `Ember`, `Venom`, `Frost`) shared by player skills, elite enemy tags, and HUD icons.
-3. **Soft Radial Light Sprite:** Generate a single `64x64` radial gradient texture at startup and draw it scaled/tinted into `vfx_rt` under spells and specialized enemies to drive the ground hue-bleed cheaply.
+2. **Layer-Scoped Specialization Color Table:** Define a data-driven chromatic palette for Layer 1's exclusive basic element spires (`Fire` ember orange, `Water` vivid azure, `Earth` mineral jade-green, `Wind` luminous gale-mint) shared by spires, spire guardians, ground hazards, player skills, and HUD icons, while keeping room for distinct Layer 2+ specialization hues.
+3. **Soft Radial Light Sprite:** Generate a single `64x64` radial gradient texture at startup and draw it scaled/tinted into `vfx_rt` under spells, elemental trails, spires, and specialized enemies to drive the ground hue-bleed cheaply.
 4. **Integer Letterboxing:** Upgrade `dst` in Pass 3 to snap to the largest integer scale factor that fits the window (with black bars if needed) to eliminate pixel shimmer on non-16:9 monitors.

@@ -40,16 +40,71 @@ spawn_enemy :: proc(state: ^structs.Game_State, pos: [2]f32, kind: structs.Enemy
 	state.enemies[idx] = structs.Enemy {
 		pos                   = pos,
 		vel                   = {0, 0},
+		home_pos              = pos,
 		hp                    = scaled_hp,
 		max_hp                = scaled_hp,
 		damage                = scaled_damage,
 		speed                 = scaled_speed,
 		radius                = def.radius,
 		kind                  = kind,
+		spec_type             = .None,
+		is_spire_guardian     = false,
+		spire_idx             = -1,
 		attack_timer          = initial_attack_timer,
+		special_timer         = 0.0,
 		status_flags          = {},
 		last_hit_ability_slot = -1,
 	}
+}
+
+// Spawn a specialized Spire Guardian defending a Layer 1 Element Spire.
+// Significantly harder to kill than normal mobs and actively wields its Spire's element.
+spawn_spire_guardian :: proc(
+	state: ^structs.Game_State,
+	pos: [2]f32,
+	element: structs.Spec_Type,
+	spire_idx: int,
+) -> int {
+	if state.enemy_count >= structs.MAX_ENEMIES do return -1
+
+	idx := state.enemy_count
+	state.enemy_count += 1
+
+	def := structs.ENEMY_DEFS[.Elite_Vanguard]
+	strength_mult := structs.wave_strength_multiplier(state.wave)
+	speed_mult := structs.wave_speed_multiplier(state.wave)
+
+	hp_mult: f32 = f32(structs.SPIRE_GUARDIAN_HP_MULT)
+	spd_mult: f32 = 1.0
+	if element == .Earth {
+		hp_mult *= 1.25 // Earth Guardians are extra fortified
+	} else if element == .Wind {
+		spd_mult *= 1.20 // Wind Guardians are swifter
+	}
+
+	scaled_hp := def.base_hp * strength_mult * hp_mult
+	scaled_damage := def.base_damage * strength_mult * f32(structs.SPIRE_GUARDIAN_DMG_MULT)
+	scaled_speed := def.base_speed * speed_mult * spd_mult
+
+	state.enemies[idx] = structs.Enemy {
+		pos                   = pos,
+		vel                   = {0, 0},
+		home_pos              = pos,
+		hp                    = scaled_hp,
+		max_hp                = scaled_hp,
+		damage                = scaled_damage,
+		speed                 = scaled_speed,
+		radius                = 19.5,
+		kind                  = .Elite_Vanguard,
+		spec_type             = element,
+		is_spire_guardian     = true,
+		spire_idx             = spire_idx,
+		attack_timer          = 1.2,
+		special_timer         = 1.1,
+		status_flags          = {},
+		last_hit_ability_slot = -1,
+	}
+	return idx
 }
 
 // O(1) swap-and-pop removal keeps active enemies contiguous [0 ..< enemy_count]
@@ -67,9 +122,18 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 
 	for i := state.enemy_count - 1; i >= 0; i -= 1 {
 		if state.enemies[i].hp <= 0 {
+			if state.enemies[i].is_spire_guardian {
+				s_idx := state.enemies[i].spire_idx
+				if s_idx >= 0 && s_idx < state.spire_count {
+					state.spires[s_idx].guardian_defeated = true
+				}
+			}
 			killer_slot := state.enemies[i].last_hit_ability_slot
 			if killer_slot >= 0 && killer_slot < state.player.ability_count {
-				xp_reward := abilities.enemy_xp_reward(state.enemies[i].kind)
+				xp_reward := abilities.enemy_xp_reward(state.enemies[i].kind) * structs.wave_xp_multiplier(state.wave)
+				if state.enemies[i].is_spire_guardian {
+					xp_reward *= 2.0
+				}
 				abilities.grant_ability_xp(&state.player.abilities[killer_slot], xp_reward)
 			}
 			remove_enemy(state, i)
@@ -92,10 +156,17 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 			}
 		}
 		if .Slow in flags {
-			speed_mult = 0.5
+			speed_mult = min(speed_mult, 0.5)
 			state.enemies[i].slow_timer -= dt
 			if state.enemies[i].slow_timer <= 0 {
 				state.enemies[i].status_flags -= {.Slow}
+			}
+		}
+		if .Crush in flags {
+			speed_mult = min(speed_mult, 0.25)
+			state.enemies[i].crush_timer -= dt
+			if state.enemies[i].crush_timer <= 0 {
+				state.enemies[i].status_flags -= {.Crush}
 			}
 		}
 
@@ -110,7 +181,8 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 			dir_to_player = to_player / dist
 		}
 
-		in_aggro_range := def.aggro_range <= 0 || dist <= def.aggro_range
+		effective_aggro := def.aggro_range * structs.wave_aggro_multiplier(state.wave)
+		in_aggro_range := def.aggro_range <= 0 || dist <= effective_aggro
 
 		steer: [2]f32
 		if in_aggro_range {
@@ -123,6 +195,54 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 				}
 			} else {
 				steer = dir_to_player
+			}
+		} else if state.enemies[i].is_spire_guardian {
+			// Idle guardians patrol back to their Spire if pulled away and disengaged
+			to_home := state.enemies[i].home_pos - e_pos
+			home_d2 := linalg.length2(to_home)
+			if home_d2 > 55.0 * 55.0 {
+				steer = (to_home / math.sqrt(home_d2)) * 0.65
+			}
+		}
+
+		// Specialized Spire Guardian elemental attacks
+		if in_aggro_range && state.enemies[i].is_spire_guardian && state.enemies[i].spec_type != .None {
+			state.enemies[i].special_timer -= dt
+			if state.enemies[i].special_timer <= 0 && dist_sq > 0.001 {
+				g_spec := state.enemies[i].spec_type
+				g_dmg := state.enemies[i].damage
+				base_angle := math.atan2(dir_to_player.y, dir_to_player.x)
+				switch g_spec {
+				case .Fire:
+					state.enemies[i].special_timer = 1.65
+					abilities.spawn_ground_hazard(state, .Fire_Trail, e_pos, 38.0, g_dmg * 0.45, 3.0, 0.55, -1, .Fire, true)
+					for p in 0 ..< 2 {
+						angle := base_angle + (f32(p) - 0.5) * 0.22
+						shot_dir := [2]f32{math.cos(angle), math.sin(angle)}
+						spawn_enemy_projectile(state, e_pos + shot_dir * 22.0, shot_dir, 265.0, ENEMY_BOLT_RADIUS + 1.0, g_dmg * 0.75, ENEMY_BOLT_LIFE)
+					}
+				case .Water:
+					state.enemies[i].special_timer = 2.15
+					abilities.spawn_ground_hazard(state, .Water_Pool, e_pos + dir_to_player * 56.0, 48.0, g_dmg * 0.35, 3.4, 0.60, -1, .Water, true)
+					for p in -1 ..= 1 {
+						angle := base_angle + f32(p) * 0.26
+						shot_dir := [2]f32{math.cos(angle), math.sin(angle)}
+						spawn_enemy_projectile(state, e_pos + shot_dir * 22.0, shot_dir, 240.0, ENEMY_BOLT_RADIUS + 1.0, g_dmg * 0.65, ENEMY_BOLT_LIFE)
+					}
+				case .Earth:
+					state.enemies[i].special_timer = 2.35
+					abilities.spawn_ground_hazard(state, .Earth_Quake, e_pos, 92.0, g_dmg * 0.85, 0.50, 0.45, -1, .Earth, true)
+				case .Wind:
+					state.enemies[i].special_timer = 1.60
+					abilities.spawn_ground_hazard(state, .Wind_Gust, e_pos, 72.0, g_dmg * 0.45, 0.40, 0.35, -1, .Wind, true)
+					for p in -1 ..= 1 {
+						angle := base_angle + f32(p) * 0.20
+						shot_dir := [2]f32{math.cos(angle), math.sin(angle)}
+						spawn_enemy_projectile(state, e_pos + shot_dir * 22.0, shot_dir, 310.0, ENEMY_BOLT_RADIUS, g_dmg * 0.60, ENEMY_BOLT_LIFE)
+					}
+				case .None, .Blood, .Ice, .Storm:
+					state.enemies[i].special_timer = 2.0
+				}
 			}
 		}
 

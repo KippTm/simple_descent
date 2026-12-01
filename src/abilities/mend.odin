@@ -12,8 +12,9 @@ MEND_DEF :: structs.Ability_Def {
 	short_desc      = "Slowly restores health over time.",
 	category        = .Utility,
 	cooldown_time   = 7.50,
-	default_focus   = .Duration,
-	allowed_focuses = {.Damage, .Duration},
+	default_focus          = .Duration,
+	allowed_focuses        = {.Damage, .Duration},
+	accepts_basic_elements = false,
 }
 
 MEND_BASE_HPS      :: 4.0 // Slow heal: 4 HP/s (16 HP over 4s at base)

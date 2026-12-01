@@ -14,8 +14,9 @@ SWEEP_DEF :: structs.Ability_Def {
 	short_desc      = "Arced melee slash that knocks enemies back.",
 	category        = .Physical,
 	cooldown_time   = 0.45,
-	default_focus   = .Damage,
-	allowed_focuses = {.Damage, .Range},
+	default_focus          = .Damage,
+	allowed_focuses        = {.Damage, .Range},
+	accepts_basic_elements = true,
 }
 
 SWEEP_BASE_DAMAGE :: 14.0

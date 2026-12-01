@@ -14,8 +14,9 @@ MANA_ORB_DEF :: structs.Ability_Def {
 	short_desc      = "Spawns 3 slow orbs that damage enemies within range.",
 	category        = .Magical,
 	cooldown_time   = 4.00,
-	default_focus   = .Damage,
-	allowed_focuses = {.Damage, .Range, .Projectiles},
+	default_focus          = .Damage,
+	allowed_focuses        = {.Damage, .Range, .Projectiles},
+	accepts_basic_elements = true,
 }
 
 MANA_ORB_BASE_COUNT    :: 3

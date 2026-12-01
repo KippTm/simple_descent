@@ -179,16 +179,24 @@ palette_color :: proc(p: Layer_Palette, idx: int, alpha: u8 = 255) -> rl.Color {
 	}
 }
 
-// Convert the full-window gameplay camera into the low-res virtual canvas camera
-// while keeping the exact visible world area identical so mouse aiming stays 1:1.
+// Convert the gameplay camera into the low-res virtual canvas camera while keeping the visible
+// 1280x720 world area fixed across windowed and fullscreen resolutions so mouse aiming stays 1:1.
 make_virtual_camera :: proc(camera: rl.Camera2D) -> rl.Camera2D {
 	scale := f32(VIRTUAL_W) / f32(structs.WINDOW_WIDTH)
 	return rl.Camera2D {
 		target   = camera.target,
 		offset   = {f32(VIRTUAL_W) * 0.5, f32(VIRTUAL_H) * 0.5},
 		rotation = camera.rotation,
-		zoom     = camera.zoom * scale,
+		zoom     = scale,
 	}
+}
+
+// Aspect-preserving destination rectangle matching main.odin's camera zoom.
+viewport_rect :: proc(sw, sh: f32) -> rl.Rectangle {
+	zoom := min(sw / f32(structs.WINDOW_WIDTH), sh / f32(structs.WINDOW_HEIGHT))
+	vw := f32(structs.WINDOW_WIDTH) * zoom
+	vh := f32(structs.WINDOW_HEIGHT) * zoom
+	return rl.Rectangle{(sw - vw) * 0.5, (sh - vh) * 0.5, vw, vh}
 }
 
 // Draw a soft radial chromatic hue-bleed sprite into vfx_rt (under BLEND_ADDITIVE)

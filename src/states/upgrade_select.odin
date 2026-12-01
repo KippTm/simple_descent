@@ -27,10 +27,10 @@ get_ability_focus_options :: proc(id: structs.Ability_Id) -> ([4]structs.Upgrade
 }
 
 upgrade_option_rect :: proc(idx, count: int) -> rl.Rectangle {
-	total_w := count * UPGRADE_CARD_W + (count - 1) * UPGRADE_CARD_GAP
-	start_x := (structs.WINDOW_WIDTH - total_w) / 2
-	x := start_x + idx * (UPGRADE_CARD_W + UPGRADE_CARD_GAP)
-	return rl.Rectangle{f32(x), f32(UPGRADE_CARD_Y), f32(UPGRADE_CARD_W), f32(UPGRADE_CARD_H)}
+	total_w := i32(count * UPGRADE_CARD_W + (count - 1) * UPGRADE_CARD_GAP)
+	start_x := (screen_width() - total_w) / 2
+	x := start_x + i32(idx * (UPGRADE_CARD_W + UPGRADE_CARD_GAP))
+	return rl.Rectangle{f32(x), f32(ui_offset_y() + UPGRADE_CARD_Y), f32(UPGRADE_CARD_W), f32(UPGRADE_CARD_H)}
 }
 
 check_pending_upgrade_focus :: proc(state: ^structs.Game_State) -> bool {

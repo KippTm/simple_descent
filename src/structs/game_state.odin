@@ -28,11 +28,16 @@ Game_State :: struct {
 	current_state:          State_Kind,
 	menu_selection:         int,
 	pause_selection:        int,
+	settings_selection:     int,
+	settings_return_state:  State_Kind,
+	fullscreen:             bool,
 	selected_loadout:       [STARTING_ABILITY_COUNT]Ability_Id,
 	selected_loadout_count: int,
 	loadout_cursor:         int,
 	upgrade_select_slot:    int,
 	upgrade_select_cursor:  int,
+	active_spire_idx:       int,
+	spire_select_cursor:    int,
 	should_quit:            bool,
 
 	player:                 Player,
@@ -44,6 +49,12 @@ Game_State :: struct {
 	projectiles:            #soa[MAX_PROJECTILES]Projectile,
 	projectile_count:       int,
 
+	hazards:                #soa[MAX_HAZARDS]Ground_Hazard,
+	hazard_count:           int,
+
+	spires:                 [MAX_SPIRES]Element_Spire,
+	spire_count:            int,
+
 	grid:                   Spatial_Grid,
 	query_stamp:            u32,
 
@@ -51,6 +62,7 @@ Game_State :: struct {
 	run_timer:              f32,
 	stage:                  int,
 	wave:                   int,
+	last_healed_wave:       int,
 	kill_count:             int,
 	kill_quota:             int,
 	spawn_timer:            f32,

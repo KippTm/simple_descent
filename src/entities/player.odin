@@ -25,7 +25,9 @@ init_player :: proc(
 		stab_dir               = {1, 0},
 		dash_dir               = {1, 0},
 		dash_speed             = structs.DASH_SPEED,
+		dash_slot              = -1,
 		haste_mult             = 1.0,
+		haste_slot             = -1,
 		ability_count          = structs.STARTING_ABILITY_COUNT,
 	}
 
@@ -63,13 +65,21 @@ update_player :: proc(state: ^structs.Game_State, dt: f32, camera: rl.Camera2D) 
 			state.player.shield_hp = 0
 		}
 	}
+	dash_just_ended := false
 	if state.player.dash_timer > 0 {
 		state.player.dash_timer = max(0, state.player.dash_timer - dt)
+		if state.player.dash_timer <= 0 {
+			dash_just_ended = true
+		}
+	}
+	if state.player.slowed_timer > 0 {
+		state.player.slowed_timer = max(0, state.player.slowed_timer - dt)
 	}
 	if state.player.haste_timer > 0 {
 		state.player.haste_timer = max(0, state.player.haste_timer - dt)
 		if state.player.haste_timer <= 0 {
 			state.player.haste_mult = 1.0
+			state.player.haste_slot = -1
 		}
 	}
 	if state.player.mend_timer > 0 {
@@ -102,9 +112,14 @@ update_player :: proc(state: ^structs.Game_State, dt: f32, camera: rl.Camera2D) 
 		state.player.vel = state.player.lunge_dir * state.player.lunge_speed
 	} else {
 		speed_mult: f32 = state.player.haste_mult if state.player.haste_timer > 0 else 1.0
+		if state.player.slowed_timer > 0 {
+			speed_mult *= 0.60
+		}
 		state.player.vel = move_input * (state.player.speed * speed_mult)
 	}
 	state.player.pos += state.player.vel * dt
+
+	abilities.update_player_elemental_buffs(state, dt, dash_just_ended)
 
 	if state.player.lunge_timer > 0 {
 		abilities.update_lunge_hitbox(state, dt)

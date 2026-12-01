@@ -10,6 +10,7 @@ import "structs"
 // -----------------------------------------------------------------------------
 
 main :: proc() {
+	rl.SetConfigFlags({.WINDOW_RESIZABLE})
 	rl.InitWindow(structs.WINDOW_WIDTH, structs.WINDOW_HEIGHT, "Project Descent")
 	defer rl.CloseWindow()
 	rl.SetTargetFPS(60)
@@ -28,10 +29,14 @@ main :: proc() {
 	for !rl.WindowShouldClose() && !state.should_quit {
 		dt := min(rl.GetFrameTime(), 0.05)
 
+		sw := f32(states.screen_width())
+		sh := f32(states.screen_height())
+		cam_zoom := min(sw / f32(structs.WINDOW_WIDTH), sh / f32(structs.WINDOW_HEIGHT))
+
 		camera := rl.Camera2D {
 			target = {state.player.pos.x, state.player.pos.y},
-			offset = {f32(structs.WINDOW_WIDTH) * 0.5, f32(structs.WINDOW_HEIGHT) * 0.5},
-			zoom   = 1.0,
+			offset = {sw * 0.5, sh * 0.5},
+			zoom   = cam_zoom,
 		}
 
 		states.update_state_machine(state, dt, camera)
