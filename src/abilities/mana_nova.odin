@@ -9,11 +9,12 @@ import "../structs"
 // -----------------------------------------------------------------------------
 
 MANA_NOVA_DEF :: structs.Ability_Def {
-	id              = .Mana_Nova,
-	name            = "Mana Nova",
-	short_desc      = "High-cooldown 360-degree ring of damage and force.",
-	category        = .Magical,
-	cooldown_time   = 4.50,
+	id                     = .Mana_Nova,
+	name                   = "Mana Nova",
+	short_desc             = "High-cooldown 360-degree ring of damage and force.",
+	category               = .Magical,
+	cooldown_time          = 4.50,
+	mana_cost              = 24.0,
 	default_focus          = .Damage,
 	allowed_focuses        = {.Damage, .Range},
 	accepts_basic_elements = true,

@@ -17,6 +17,9 @@ init_player :: proc(
 		pos                    = {0, 0},
 		hp                     = 100,
 		max_hp                 = 100,
+		mana                   = structs.PLAYER_BASE_MAX_MANA,
+		max_mana               = structs.PLAYER_BASE_MAX_MANA,
+		mana_regen             = structs.PLAYER_MANA_REGEN,
 		speed                  = 220,
 		radius                 = 10,
 		melee_swing_dir        = {1, 0},
@@ -40,7 +43,14 @@ init_player :: proc(
 	}
 }
 
+regenerate_player_mana :: proc(player: ^structs.Player, dt: f32) {
+	if dt <= 0 || player.mana >= player.max_mana do return
+	player.mana = min(player.max_mana, player.mana + player.mana_regen * dt)
+}
+
 update_player :: proc(state: ^structs.Game_State, dt: f32, camera: rl.Camera2D) {
+	regenerate_player_mana(&state.player, dt)
+
 	if state.player.invuln_timer > 0 {
 		state.player.invuln_timer = max(0, state.player.invuln_timer - dt)
 	}

@@ -1238,7 +1238,25 @@ render_hud :: proc(state: ^structs.Game_State, theme: Layer_Theme) {
 	hp_text_w := rl.MeasureText(hp_text, 14)
 	rl.DrawText(hp_text, hp_bar_x + (hp_bar_w - hp_text_w) / 2, hp_bar_y + 3, 14, c3)
 
-	next_y := hp_bar_y + hp_bar_h + 8
+	next_y := hp_bar_y + hp_bar_h + 7
+
+	// Player Mana Bar (cool muted slate-azure fill matching the 4-color HUD)
+	mp_bar_h: i32 = 16
+	mp_ratio := clamp(state.player.mana / max(state.player.max_mana, 1.0), 0.0, 1.0)
+	mp_fill := lerp_color(c2, {116, 186, 232, 255}, 0.45)
+	mp_edge := lerp_color(c3, {168, 222, 255, 255}, 0.40)
+
+	rl.DrawRectangle(hp_bar_x - 2, next_y - 2, hp_bar_w + 4, mp_bar_h + 4, c0)
+	rl.DrawRectangle(hp_bar_x, next_y, hp_bar_w, mp_bar_h, c1)
+	rl.DrawRectangle(hp_bar_x, next_y, i32(f32(hp_bar_w) * mp_ratio), mp_bar_h, mp_fill)
+	rl.DrawRectangle(hp_bar_x, next_y, i32(f32(hp_bar_w) * mp_ratio), 2, mp_edge)
+	rl.DrawRectangleLines(hp_bar_x - 2, next_y - 2, hp_bar_w + 4, mp_bar_h + 4, c2)
+
+	mp_text := fmt.ctprintf("MP: %.0f / %.0f", state.player.mana, state.player.max_mana)
+	mp_text_w := rl.MeasureText(mp_text, 12)
+	rl.DrawText(mp_text, hp_bar_x + (hp_bar_w - mp_text_w) / 2, next_y + 2, 12, c3)
+
+	next_y += mp_bar_h + 8
 
 	// Mana Shield bar (4-color chrome at Lv.1, silver sheen as it levels up, chromatic when specialized)
 	if state.player.shield_timer > 0 && state.player.shield_hp > 0 {
@@ -1292,7 +1310,7 @@ render_wave_gap_banner :: proc(state: ^structs.Game_State, palette: Layer_Palett
 	remaining := max(f32(structs.WAVE_GAP_DURATION) - state.spawn_timer, f32(0.0))
 	progress := clamp(state.spawn_timer / f32(structs.WAVE_GAP_DURATION), f32(0.0), f32(1.0))
 
-	box_w: i32 = 340
+	box_w: i32 = 410
 	box_h: i32 = 66
 	box_x := (states.screen_width() - box_w) / 2
 	box_y: i32 = 68
@@ -1300,7 +1318,12 @@ render_wave_gap_banner :: proc(state: ^structs.Game_State, palette: Layer_Palett
 	rl.DrawRectangle(box_x, box_y, box_w, box_h, c0)
 	rl.DrawRectangleLines(box_x, box_y, box_w, box_h, c2)
 
-	draw_centered_text(fmt.ctprintf("WAVE %d CLEARED  (+%.0f HP)", state.wave, structs.wave_clear_heal_amount(state.wave)), box_y + 10, 20, c3)
+	draw_centered_text(
+		fmt.ctprintf("WAVE %d CLEARED  (+%.0f HP | MP Full +%.0f)", state.wave, structs.wave_clear_heal_amount(state.wave), f32(structs.WAVE_CLEAR_MANA_GAIN)),
+		box_y + 10,
+		18,
+		c3,
+	)
 	draw_centered_text(
 		fmt.ctprintf("Next Wave (%d) in %.1fs", state.wave + 1, remaining),
 		box_y + 36,
@@ -1617,8 +1640,24 @@ render_skill_bar :: proc(player: ^structs.Player, palette: Layer_Palette) {
 			rl.DrawLine(sx, overlay_y, sx + slot_size, overlay_y, c3)
 		}
 
+		// Dim slot slightly if the player lacks mana to cast this ability
+		mana_cost := abilities.ABILITY_DEFS[ability.id].mana_cost
+		lacks_mana := mana_cost > 0 && player.mana < mana_cost
+		if lacks_mana {
+			rl.DrawRectangle(sx, sy, slot_size, slot_size, palette_color(palette, 0, 115))
+		}
+
 		// Slot border
-		rl.DrawRectangleLines(sx, sy, slot_size, slot_size, border_col)
+		rl.DrawRectangleLines(sx, sy, slot_size, slot_size, c1 if lacks_mana else border_col)
+
+		// Mana cost badge at bottom-left for mana-using skills
+		if mana_cost > 0 {
+			mp_str := fmt.ctprintf("%.0fM", mana_cost)
+			mp_w := rl.MeasureText(mp_str, 11)
+			mp_col := lerp_color(c3, {148, 212, 255, 255}, 0.50) if !lacks_mana else c2
+			rl.DrawRectangle(sx + 2, sy + slot_size - 21, mp_w + 4, 13, c0)
+			rl.DrawText(mp_str, sx + 4, sy + slot_size - 20, 11, mp_col)
+		}
 
 		// Level badge at bottom-right
 		lvl_str := fmt.ctprintf("Lv.%d", ability.level)
@@ -1933,7 +1972,8 @@ render_loadout_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 			draw_ability_icon(id, rx + 26, ry + i32(rect.height) / 2, cat_col, c3)
 
 			rl.DrawText(def.name, rx + 52, ry + 8, 17, c3)
-			rl.DrawText(fmt.ctprintf("CD %.2fs", def.cooldown_time), rx + 52, ry + 27, 11, cat_col)
+			cost_line := fmt.ctprintf("CD %.2fs  |  %.0f MP", def.cooldown_time, def.mana_cost) if def.mana_cost > 0 else fmt.ctprintf("CD %.2fs", def.cooldown_time)
+			rl.DrawText(cost_line, rx + 52, ry + 27, 11, cat_col)
 			rl.DrawText(def.short_desc, rx + 52, ry + 42, 11, c2)
 
 			if selected_slot >= 0 {

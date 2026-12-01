@@ -12,6 +12,7 @@ MANA_SHIELD_DEF :: structs.Ability_Def {
 	short_desc             = "Barrier that absorbs damage for a short duration.",
 	category               = .Magical,
 	cooldown_time          = 5.0,
+	mana_cost              = 18.0,
 	default_focus          = .Duration,
 	allowed_focuses        = {.Damage, .Duration},
 	accepts_basic_elements = true,

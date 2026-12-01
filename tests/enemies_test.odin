@@ -476,14 +476,21 @@ test_wave_clear_slight_heal_once_per_wave :: proc(t: ^testing.T) {
 	state.last_healed_wave = 0
 	state.enemy_count = 0
 	state.player.hp = 60.0
+	state.player.mana = 12.0
+	start_max_mana := state.player.max_mana
 
-	// First tick with 0 wave enemies heals once by Wave 1 heal amount (10 HP)
+	// First tick with 0 wave enemies heals once by Wave 1 heal amount, increases max_mana, and refills mana
 	states.update_wave_progression(state, 1.0)
 	testing.expect_value(t, state.player.hp, f32(60.0) + structs.wave_clear_heal_amount(1))
+	testing.expect_value(t, state.player.max_mana, start_max_mana + f32(structs.WAVE_CLEAR_MANA_GAIN))
+	testing.expect_value(t, state.player.mana, state.player.max_mana)
 
-	// Subsequent ticks during the same inter-wave gap must NOT heal again
+	// Subsequent ticks during the same inter-wave gap must NOT heal or increase max_mana again
+	state.player.mana = 20.0
 	states.update_wave_progression(state, 1.0)
 	testing.expect_value(t, state.player.hp, f32(60.0) + structs.wave_clear_heal_amount(1))
+	testing.expect_value(t, state.player.max_mana, start_max_mana + f32(structs.WAVE_CLEAR_MANA_GAIN))
+	testing.expect_value(t, state.player.mana, f32(20.0))
 
 	// Clearing later waves heals more due to wave_heal_multiplier
 	testing.expect(t, structs.wave_clear_heal_amount(5) > structs.wave_clear_heal_amount(1), "Expected wave heal to scale up with wave number")

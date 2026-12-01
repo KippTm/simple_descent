@@ -7,11 +7,12 @@ import "../structs"
 // -----------------------------------------------------------------------------
 
 MEND_DEF :: structs.Ability_Def {
-	id              = .Mend,
-	name            = "Mend",
-	short_desc      = "Slowly restores health over time.",
-	category        = .Utility,
-	cooldown_time   = 7.50,
+	id                     = .Mend,
+	name                   = "Mend",
+	short_desc             = "Slowly restores health over time.",
+	category               = .Utility,
+	cooldown_time          = 7.50,
+	mana_cost              = 25.0,
 	default_focus          = .Duration,
 	allowed_focuses        = {.Damage, .Duration},
 	accepts_basic_elements = false,

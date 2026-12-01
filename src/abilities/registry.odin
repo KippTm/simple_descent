@@ -84,9 +84,15 @@ trigger_ability :: proc(state: ^structs.Game_State, slot: int, aim_dir, move_inp
 	ability := &state.player.abilities[slot]
 	if ability.cooldown > 0 || ability.id == .None do return
 
+	cost := ABILITY_DEFS[ability.id].mana_cost
+	if cost > 0 && state.player.mana < cost do return
+
 	cast_proc := ABILITY_CAST_PROCS[ability.id]
 	if cast_proc == nil do return
 
+	if cost > 0 {
+		state.player.mana = max(0, state.player.mana - cost)
+	}
 	ability.cooldown = ability.cooldown_time
 	cast_proc(state, slot, aim_dir, move_input)
 }

@@ -23,12 +23,15 @@ STAB_VISUAL_DUR        :: 0.14
 NOVA_VISUAL_DUR        :: 0.24
 MEND_BURST_VISUAL_DUR  :: 0.32
 PLAYER_IFRAME_DURATION :: 0.55
+PLAYER_BASE_MAX_MANA   :: 60.0 // Starting max mana pool
+PLAYER_MANA_REGEN      :: 2.5  // Slow passive mana recovery (MP/s)
 DASH_DURATION          :: 0.15
 DASH_SPEED             :: 760.0
 
 // Wave Pacing & Spawning Configuration
 WAVE_GAP_DURATION          :: 4.0    // Seconds between clearing a wave and spawning the next
 WAVE_CLEAR_HEAL            :: 10.0   // Slight player HP restored after clearing a wave
+WAVE_CLEAR_MANA_GAIN       :: 10.0   // Max mana increase granted on each cleared wave (and full refill)
 WAVE_GROUP_MIN_SIZE        :: 5      // Minimum number of enemies in each spawned group
 WAVE_GROUP_MIN_SPACING     :: 300.0  // Minimum target distance between enemy group centers
 WAVE_GROUP_CLUSTER_RADIUS  :: 88.0   // Max radius of enemies around their group center
@@ -110,6 +113,7 @@ Ability_Def :: struct {
 	short_desc:             cstring,
 	category:               Ability_Category,
 	cooldown_time:          f32,
+	mana_cost:              f32,
 	default_focus:          Upgrade_Focus,
 	allowed_focuses:        Upgrade_Focus_Set,
 	accepts_basic_elements: bool,

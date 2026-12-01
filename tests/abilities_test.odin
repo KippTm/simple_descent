@@ -551,3 +551,49 @@ test_water_earth_wind_utility_specializations :: proc(t: ^testing.T) {
 	abilities.trigger_ability(state, 2, {1, 0}, {0, 0})
 	testing.expect(t, state.player.shield_hp > f32(abilities.MANA_SHIELD_BASE_HP), "Expected Earth Mana Shield to fortify shield HP")
 }
+
+@(test)
+test_mana_costs_regen_and_gating :: proc(t: ^testing.T) {
+	// Verify exactly the 4 Magical abilities + Mend require mana, while Physical + Dash/Haste are free
+	for id in abilities.SELECTABLE_ABILITIES {
+		def := abilities.ABILITY_DEFS[id]
+		if def.category == .Magical || id == .Mend {
+			testing.expect(t, def.mana_cost > 0, "Expected Magical abilities and Mend to cost mana")
+		} else {
+			testing.expect_value(t, def.mana_cost, f32(0.0))
+		}
+	}
+
+	state := new(structs.Game_State)
+	defer free(state)
+
+	entities.init_player(&state.player, {.Mana_Bolt, .Mend, .Sweep})
+	testing.expect_value(t, state.player.mana, f32(structs.PLAYER_BASE_MAX_MANA))
+	testing.expect_value(t, state.player.max_mana, f32(structs.PLAYER_BASE_MAX_MANA))
+
+	// Casting Mend consumes its mana cost; casting Sweep costs 0 mana
+	mend_cost := abilities.ABILITY_DEFS[.Mend].mana_cost
+	abilities.trigger_ability(state, 1, {1, 0}, {0, 0})
+	testing.expect_value(t, state.player.mana, f32(structs.PLAYER_BASE_MAX_MANA) - mend_cost)
+	testing.expect(t, state.player.mend_timer > 0, "Expected Mend to activate when mana is sufficient")
+
+	mana_before_sweep := state.player.mana
+	abilities.trigger_ability(state, 2, {1, 0}, {0, 0})
+	testing.expect_value(t, state.player.mana, mana_before_sweep)
+
+	// Insufficient mana blocks Mend from casting and leaves cooldown at 0
+	state.player.abilities[1].cooldown = 0
+	state.player.mend_timer = 0
+	state.player.mana = mend_cost - 1.0
+	abilities.trigger_ability(state, 1, {1, 0}, {0, 0})
+	testing.expect_value(t, state.player.mend_timer, f32(0.0))
+	testing.expect_value(t, state.player.abilities[1].cooldown, f32(0.0))
+
+	// Passive mana recovery slowly regenerates mana without exceeding max_mana
+	before_regen := state.player.mana
+	entities.regenerate_player_mana(&state.player, 2.0)
+	testing.expect_value(t, state.player.mana, before_regen + f32(structs.PLAYER_MANA_REGEN) * 2.0)
+
+	entities.regenerate_player_mana(&state.player, 100.0)
+	testing.expect_value(t, state.player.mana, state.player.max_mana)
+}

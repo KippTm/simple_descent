@@ -9,11 +9,12 @@ import "../structs"
 // -----------------------------------------------------------------------------
 
 MANA_ORB_DEF :: structs.Ability_Def {
-	id              = .Mana_Orb,
-	name            = "Mana Orb",
-	short_desc      = "Spawns 3 slow orbs that damage enemies within range.",
-	category        = .Magical,
-	cooldown_time   = 4.00,
+	id                     = .Mana_Orb,
+	name                   = "Mana Orb",
+	short_desc             = "Spawns 3 slow orbs that damage enemies within range.",
+	category               = .Magical,
+	cooldown_time          = 4.00,
+	mana_cost              = 20.0,
 	default_focus          = .Damage,
 	allowed_focuses        = {.Damage, .Range, .Projectiles},
 	accepts_basic_elements = true,
