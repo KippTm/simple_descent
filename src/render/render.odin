@@ -18,6 +18,8 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 	switch state.current_state {
 	case .Menu:
 		render_menu_scene(r, state, theme)
+	case .Runs:
+		render_runs_scene(r, state, theme)
 	case .Settings:
 		if state.settings_return_state == .Paused {
 			render_gameplay_passes(r, state, camera, theme)
@@ -173,6 +175,15 @@ render_settings_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: L
 	rl.BeginDrawing()
 	composite_to_screen(r, theme)
 	render_settings(state, theme.palette)
+	rl.EndDrawing()
+}
+
+render_runs_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme) {
+	render_menu_backdrop(r, theme)
+
+	rl.BeginDrawing()
+	composite_to_screen(r, theme)
+	render_runs(state, theme.palette)
 	rl.EndDrawing()
 }
 
@@ -1832,16 +1843,90 @@ render_menu :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
 	draw_centered_text("PROJECT DESCENT", y_off + 180, 56, c3)
 	draw_centered_text("Action Roguelike Prototype", y_off + 250, 22, c2)
 
-	options := [3]cstring{"START RUN", "SETTINGS", "QUIT"}
+	options := [4]cstring{"START RUN", "RUNS", "SETTINGS", "QUIT"}
 	for i in 0 ..< len(options) {
 		selected := state.menu_selection == i
 		label := fmt.ctprintf("> %s <", options[i]) if selected else options[i]
 		color := c3 if selected else c2
-		draw_centered_text(label, y_off + 344 + i32(i) * 48, 28, color)
+		draw_centered_text(label, y_off + 324 + i32(i) * 46, 28, color)
 	}
 
 	draw_centered_text(
 		"W/S or Arrow Keys = Select | ENTER / SPACE = Confirm | F11 = Fullscreen",
+		sh - 48,
+		18,
+		c2,
+	)
+}
+
+render_runs :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
+	sw := states.screen_width()
+	sh := states.screen_height()
+	y_off := states.ui_offset_y()
+
+	c0 := palette_color(palette, 0, 205)
+	c1 := palette_color(palette, 1, 245)
+	c2 := palette_color(palette, 2, 255)
+	c3 := palette_color(palette, 3, 255)
+
+	rl.DrawRectangle(0, 0, sw, sh, c0)
+
+	draw_centered_text("BEST RUNS", y_off + 120, 48, c3)
+	draw_centered_text("Top 3 Deepest Efforts", y_off + 176, 18, c2)
+
+	row_w: i32 = 480
+	row_h: i32 = 82
+	row_gap: i32 = 16
+	row_x := (sw - row_w) / 2
+	start_y := y_off + 225
+
+	for i in 0 ..< structs.MAX_TOP_RUNS {
+		ry := start_y + i32(i) * (row_h + row_gap)
+		has_run := i < state.top_run_count
+
+		rl.DrawRectangle(row_x, ry, row_w, row_h, c1 if has_run else palette_color(palette, 0, 240))
+		rl.DrawRectangleLines(row_x, ry, row_w, row_h, c3 if (has_run && i == 0) else c2)
+
+		rank_str := fmt.ctprintf("#%d", i + 1)
+		rl.DrawText(rank_str, row_x + 20, ry + 26, 28, c3 if has_run else c2)
+
+		if has_run {
+			rec := state.top_runs[i]
+			wave_str := fmt.ctprintf("WAVE %d", rec.wave)
+			pct_str := fmt.ctprintf("%.0f%% Complete", rec.wave_completion)
+			rl.DrawText(wave_str, row_x + 86, ry + 16, 24, c3)
+			pct_w := rl.MeasureText(pct_str, 18)
+			rl.DrawText(pct_str, row_x + row_w - pct_w - 22, ry + 20, 18, c2)
+
+			// Completion progress bar for the wave that ended the run
+			bar_x := row_x + 86
+			bar_y := ry + 52
+			bar_w := row_w - 108
+			bar_h: i32 = 10
+			ratio := clamp(rec.wave_completion / 100.0, f32(0.0), f32(1.0))
+			rl.DrawRectangle(bar_x, bar_y, bar_w, bar_h, c0)
+			rl.DrawRectangle(bar_x, bar_y, i32(f32(bar_w) * ratio), bar_h, c3 if i == 0 else c2)
+			rl.DrawRectangleLines(bar_x, bar_y, bar_w, bar_h, c2)
+		} else {
+			rl.DrawText("--- No run recorded yet ---", row_x + 86, ry + 30, 18, c2)
+		}
+	}
+
+	back_rect := states.runs_back_btn_rect()
+	rl.DrawRectangleRec(back_rect, c1)
+	rl.DrawRectangleLinesEx(back_rect, 2.0, c3)
+	back_label: cstring = "> BACK <"
+	bw := rl.MeasureText(back_label, 22)
+	rl.DrawText(
+		back_label,
+		i32(back_rect.x) + (i32(back_rect.width) - bw) / 2,
+		i32(back_rect.y) + 12,
+		22,
+		c3,
+	)
+
+	draw_centered_text(
+		"ENTER / SPACE / ESC / Click = Back to Menu",
 		sh - 48,
 		18,
 		c2,

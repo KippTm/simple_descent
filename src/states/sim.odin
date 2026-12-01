@@ -12,6 +12,9 @@ import "../structs"
 // -----------------------------------------------------------------------------
 
 init_game :: proc(state: ^structs.Game_State) {
+	if rl.IsWindowReady() {
+		load_runs_from_file(state)
+	}
 	clear_loadout(state)
 	reset_run(state)
 	change_state(state, .Menu)
@@ -453,8 +456,9 @@ update_playing :: proc(state: ^structs.Game_State, dt: f32, camera: rl.Camera2D)
 		}
 	}
 
-	// Check player death -> return to Main Menu (or reset)
+	// Check player death -> record top-3 run and return to Main Menu
 	if state.player.hp <= 0 {
+		record_and_save_current_run(state)
 		change_state(state, .Menu)
 		return
 	}

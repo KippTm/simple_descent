@@ -29,6 +29,8 @@ update_state_machine :: proc(state: ^structs.Game_State, dt: f32, camera: rl.Cam
 	switch state.current_state {
 	case .Menu:
 		update_menu(state)
+	case .Runs:
+		update_runs(state)
 	case .Settings:
 		update_settings(state)
 	case .Loadout_Select:

@@ -12,6 +12,7 @@ MAX_PROJECTILES        :: 4096
 MAX_HAZARDS            :: 512
 MAX_SPIRES             :: 8
 MAX_ABILITIES          :: 6
+MAX_TOP_RUNS           :: 3
 STARTING_ABILITY_COUNT :: 3
 UPGRADE_FOCUS_INTERVAL :: 3 // Choose/change upgrade focus every 3rd level (3, 6, 9, ...)
 
@@ -63,12 +64,18 @@ GRID_BUCKETS   :: 4096
 
 State_Kind :: enum u8 {
 	Menu,
+	Runs,
 	Settings,
 	Loadout_Select,
 	Playing,
 	Paused,
 	Upgrade_Select,
 	Spire_Select,
+}
+
+Run_Record :: struct {
+	wave:            int,
+	wave_completion: f32, // 0.0..100.0 percentage of the wave completed before death
 }
 
 // -----------------------------------------------------------------------------

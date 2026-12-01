@@ -68,4 +68,8 @@ Game_State :: struct {
 	kill_count:             int,
 	kill_quota:             int,
 	spawn_timer:            f32,
+
+	// Saved top-3 best run records
+	top_runs:               [MAX_TOP_RUNS]Run_Record,
+	top_run_count:          int,
 }

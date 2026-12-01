@@ -24,6 +24,9 @@ libraylib.so.620
 core
 vgcore.*
 
+# Save files
+runs.save
+
 # Editor & OS files
 .vscode/
 .idea/
