@@ -20,6 +20,9 @@ main :: proc() {
 	state := new(structs.Game_State)
 	defer free(state)
 
+	renderer := render.init_renderer()
+	defer render.destroy_renderer(&renderer)
+
 	states.init_game(state)
 
 	for !rl.WindowShouldClose() && !state.should_quit {
@@ -32,7 +35,7 @@ main :: proc() {
 		}
 
 		states.update_state_machine(state, dt, camera)
-		render.render_game(state, camera)
+		render.render_game(&renderer, state, camera)
 
 		// Reset temporary allocator at the end of every frame
 		free_all(context.temp_allocator)

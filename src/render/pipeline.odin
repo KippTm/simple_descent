@@ -1,0 +1,202 @@
+package render
+
+import "core:math"
+import "core:strings"
+import rl "vendor:raylib"
+import "../structs"
+
+// -----------------------------------------------------------------------------
+// Multi-Pass 4-Color + Chromatic Bleed Rendering Pipeline (docs/art.md)
+// -----------------------------------------------------------------------------
+
+VIRTUAL_W :: 480
+VIRTUAL_H :: 270
+
+GLOW_TEX_SIZE :: 64
+
+// Grayscale tones fed into palette_swap.fs during Pass 1 (mapped to u_palette[0..3])
+TONE_0 :: rl.Color{0, 0, 0, 255}     // Darkest (void, deep shadow, cracks)
+TONE_1 :: rl.Color{85, 85, 85, 255}  // Dark-mid (ruined floor, standard mob fill)
+TONE_2 :: rl.Color{170, 170, 170, 255} // Light-mid (stone trim, armor plates, cloak)
+TONE_3 :: rl.Color{255, 255, 255, 255} // Highlight (bone, steel glint, hit flash)
+
+Layer_Palette :: [4][4]f32
+
+Layer_Theme :: struct {
+	name:    cstring,
+	palette: Layer_Palette,
+}
+
+// Souls-like 4-color base palettes for vertical layer progression
+PALETTE_ASH_RUINS :: Layer_Palette{
+	{0.07, 0.07, 0.09, 1.0}, // Deep charcoal
+	{0.20, 0.24, 0.30, 1.0}, // Ash slate
+	{0.42, 0.36, 0.33, 1.0}, // Dead wood / stone
+	{0.85, 0.77, 0.66, 1.0}, // Bone highlight
+}
+
+PALETTE_SUNKEN_CRYPT :: Layer_Palette{
+	{0.05, 0.08, 0.08, 1.0}, // Abyssal mire
+	{0.15, 0.24, 0.22, 1.0}, // Damp crypt slate
+	{0.34, 0.40, 0.33, 1.0}, // Weathered moss-stone
+	{0.78, 0.82, 0.70, 1.0}, // Pale lichen bone
+}
+
+PALETTE_IRON_OSSUARY :: Layer_Palette{
+	{0.08, 0.06, 0.06, 1.0}, // Soot iron
+	{0.25, 0.19, 0.18, 1.0}, // Oxidized plate
+	{0.47, 0.34, 0.28, 1.0}, // Rust-ash clay
+	{0.87, 0.78, 0.68, 1.0}, // Bleached marrow
+}
+
+PALETTE_BLEACHED_ABYSS :: Layer_Palette{
+	{0.06, 0.06, 0.10, 1.0}, // Cold void
+	{0.19, 0.19, 0.28, 1.0}, // Shadowed shale
+	{0.39, 0.37, 0.46, 1.0}, // Ashen monolith
+	{0.84, 0.82, 0.88, 1.0}, // Chalk highlight
+}
+
+LAYER_THEMES := [4]Layer_Theme {
+	{name = "ASH RUINS",      palette = PALETTE_ASH_RUINS},
+	{name = "SUNKEN CRYPT",   palette = PALETTE_SUNKEN_CRYPT},
+	{name = "IRON OSSUARY",   palette = PALETTE_IRON_OSSUARY},
+	{name = "BLEACHED ABYSS", palette = PALETTE_BLEACHED_ABYSS},
+}
+
+// Embedded shader sources used as fallback if the executable runs outside the repo root
+PALETTE_SWAP_FS_EMBEDDED :: #load("../../assets/shaders/palette_swap.fs", string)
+COMPOSITE_FS_EMBEDDED    :: #load("../../assets/shaders/composite.fs", string)
+
+Renderer :: struct {
+	world_rt:           rl.RenderTexture2D,
+	vfx_rt:             rl.RenderTexture2D,
+	glow_tex:           rl.Texture2D,
+
+	palette_shader:     rl.Shader,
+	palette_loc:        i32,
+	hit_flash_loc:      i32,
+
+	composite_shader:   rl.Shader,
+	vfx_tex_loc:        i32,
+	bleed_strength_loc: i32,
+
+	current_palette:    Layer_Palette,
+	bleed_strength:     f32,
+}
+
+load_fragment_shader :: proc(disk_path: cstring, embedded_src: string) -> rl.Shader {
+	if rl.FileExists(disk_path) {
+		shader := rl.LoadShader(nil, disk_path)
+		if shader.id != 0 {
+			return shader
+		}
+	}
+	c_src := strings.clone_to_cstring(embedded_src, context.temp_allocator)
+	return rl.LoadShaderFromMemory(nil, c_src)
+}
+
+generate_radial_glow_texture :: proc() -> rl.Texture2D {
+	img := rl.GenImageColor(GLOW_TEX_SIZE, GLOW_TEX_SIZE, {0, 0, 0, 0})
+	defer rl.UnloadImage(img)
+
+	half := f32(GLOW_TEX_SIZE) * 0.5
+	for y in 0 ..< GLOW_TEX_SIZE {
+		for x in 0 ..< GLOW_TEX_SIZE {
+			dx := (f32(x) + 0.5 - half) / half
+			dy := (f32(y) + 0.5 - half) / half
+			dist := math.sqrt(dx * dx + dy * dy)
+			if dist < 1.0 {
+				// Smooth quadratic-plus falloff that hits exact 0 at the circle boundary
+				t := 1.0 - dist
+				falloff := t * t * (0.65 + 0.35 * t)
+				a := u8(clamp(falloff * 255.0, f32(0.0), f32(255.0)))
+				rl.ImageDrawPixel(&img, i32(x), i32(y), {255, 255, 255, a})
+			}
+		}
+	}
+
+	tex := rl.LoadTextureFromImage(img)
+	rl.SetTextureFilter(tex, .BILINEAR)
+	return tex
+}
+
+init_renderer :: proc() -> Renderer {
+	r: Renderer
+	r.world_rt = rl.LoadRenderTexture(VIRTUAL_W, VIRTUAL_H)
+	r.vfx_rt = rl.LoadRenderTexture(VIRTUAL_W, VIRTUAL_H)
+
+	rl.SetTextureFilter(r.world_rt.texture, .POINT)
+	rl.SetTextureFilter(r.vfx_rt.texture, .POINT)
+
+	r.glow_tex = generate_radial_glow_texture()
+
+	r.palette_shader = load_fragment_shader("assets/shaders/palette_swap.fs", PALETTE_SWAP_FS_EMBEDDED)
+	r.palette_loc = rl.GetShaderLocation(r.palette_shader, "u_palette")
+	r.hit_flash_loc = rl.GetShaderLocation(r.palette_shader, "u_hit_flash")
+
+	r.composite_shader = load_fragment_shader("assets/shaders/composite.fs", COMPOSITE_FS_EMBEDDED)
+	r.vfx_tex_loc = rl.GetShaderLocation(r.composite_shader, "u_vfx_tex")
+	r.bleed_strength_loc = rl.GetShaderLocation(r.composite_shader, "u_bleed_strength")
+
+	r.bleed_strength = 0.72
+	set_layer_palette(&r, PALETTE_ASH_RUINS)
+	set_hit_flash(&r, false)
+	return r
+}
+
+destroy_renderer :: proc(r: ^Renderer) {
+	rl.UnloadRenderTexture(r.world_rt)
+	rl.UnloadRenderTexture(r.vfx_rt)
+	rl.UnloadTexture(r.glow_tex)
+	rl.UnloadShader(r.palette_shader)
+	rl.UnloadShader(r.composite_shader)
+}
+
+set_layer_palette :: proc(r: ^Renderer, palette: Layer_Palette) {
+	r.current_palette = palette
+	p := palette
+	rl.SetShaderValueV(r.palette_shader, r.palette_loc, raw_data(p[:]), .VEC4, 4)
+}
+
+set_hit_flash :: proc(r: ^Renderer, enabled: bool) {
+	val: f32 = 1.0 if enabled else 0.0
+	rl.SetShaderValue(r.palette_shader, r.hit_flash_loc, &val, .FLOAT)
+}
+
+active_layer_theme :: proc(state: ^structs.Game_State) -> Layer_Theme {
+	// Shift atmosphere every stage or every 5 waves (after each Boss wave)
+	layer_idx := max(state.stage - 1, 0) + max(state.wave - 1, 0) / 5
+	return LAYER_THEMES[layer_idx % len(LAYER_THEMES)]
+}
+
+palette_color :: proc(p: Layer_Palette, idx: int, alpha: u8 = 255) -> rl.Color {
+	c := p[clamp(idx, 0, 3)]
+	return rl.Color{
+		u8(clamp(c[0] * 255.0, f32(0.0), f32(255.0))),
+		u8(clamp(c[1] * 255.0, f32(0.0), f32(255.0))),
+		u8(clamp(c[2] * 255.0, f32(0.0), f32(255.0))),
+		alpha,
+	}
+}
+
+// Convert the full-window gameplay camera into the low-res virtual canvas camera
+// while keeping the exact visible world area identical so mouse aiming stays 1:1.
+make_virtual_camera :: proc(camera: rl.Camera2D) -> rl.Camera2D {
+	scale := f32(VIRTUAL_W) / f32(structs.WINDOW_WIDTH)
+	return rl.Camera2D {
+		target   = camera.target,
+		offset   = {f32(VIRTUAL_W) * 0.5, f32(VIRTUAL_H) * 0.5},
+		rotation = camera.rotation,
+		zoom     = camera.zoom * scale,
+	}
+}
+
+// Draw a soft radial chromatic hue-bleed sprite into vfx_rt (under BLEND_ADDITIVE)
+draw_radial_bleed :: proc(r: ^Renderer, pos: [2]f32, radius: f32, color: rl.Color, intensity: f32) {
+	if radius <= 0 || intensity <= 0 do return
+	a := u8(clamp(intensity * 255.0, f32(0.0), f32(255.0)))
+	tint := rl.Color{color.r, color.g, color.b, a}
+	src := rl.Rectangle{0, 0, f32(r.glow_tex.width), f32(r.glow_tex.height)}
+	dst := rl.Rectangle{pos.x - radius, pos.y - radius, radius * 2.0, radius * 2.0}
+	rl.DrawTexturePro(r.glow_tex, src, dst, {0, 0}, 0, tint)
+}

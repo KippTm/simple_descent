@@ -40,6 +40,7 @@ cast_sweep :: proc(state: ^structs.Game_State, slot: int, aim_dir, move_input: [
 	state.player.melee_swing_timer = structs.MELEE_SWING_VISUAL_DUR
 	state.player.melee_swing_range = range
 	state.player.melee_swing_half_angle = half_angle
+	state.player.melee_swing_slot = slot
 
 	p_pos := state.player.pos
 	cx, cy := structs.world_to_cell(p_pos)

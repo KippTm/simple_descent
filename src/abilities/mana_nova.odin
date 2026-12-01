@@ -39,6 +39,7 @@ cast_mana_nova :: proc(state: ^structs.Game_State, slot: int, aim_dir, move_inpu
 	state.player.nova_visual_pos = p_pos
 	state.player.nova_visual_radius = radius
 	state.player.nova_visual_timer = structs.NOVA_VISUAL_DUR
+	state.player.nova_slot = slot
 
 	cx, cy := structs.world_to_cell(p_pos)
 	cell_rad := i32(math.ceil((radius + 24.0) / structs.GRID_CELL_SIZE))

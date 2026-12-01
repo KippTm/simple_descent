@@ -64,6 +64,7 @@ apply_ability_hit :: proc(state: ^structs.Game_State, ability_slot: int, enemy_i
 
 	// Remember which ability last damaged this enemy so kill XP is awarded on death
 	state.enemies[enemy_idx].last_hit_ability_slot = ability_slot
+	state.enemies[enemy_idx].hit_flash_timer = 0.09
 
 	// Scale specialization magnitude by both tier and current ability level
 	spec_scale := f32(ability.spec_tier) * (1.0 + 0.1 * f32(ability.level))

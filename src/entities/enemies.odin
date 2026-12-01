@@ -77,7 +77,10 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 			continue
 		}
 
-		// Tick status effects
+		// Tick status effects & hit-flash timer
+		if state.enemies[i].hit_flash_timer > 0 {
+			state.enemies[i].hit_flash_timer = max(0, state.enemies[i].hit_flash_timer - dt)
+		}
 		flags := state.enemies[i].status_flags
 		speed_mult: f32 = 1.0
 

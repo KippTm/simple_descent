@@ -43,6 +43,7 @@ cast_stab :: proc(state: ^structs.Game_State, slot: int, aim_dir, move_input: [2
 	state.player.stab_dir = dir
 	state.player.stab_range = reach
 	state.player.stab_visual_timer = structs.STAB_VISUAL_DUR
+	state.player.stab_slot = slot
 
 	p_pos := state.player.pos
 	tip := p_pos + dir * reach
