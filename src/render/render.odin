@@ -383,6 +383,7 @@ render_enemies_base :: proc(state: ^structs.Game_State) {
 }
 
 render_projectiles_base :: proc(state: ^structs.Game_State) {
+	t := state.run_timer
 	for i in 0 ..< state.projectile_count {
 		pos := state.projectiles[i].pos
 		vel := state.projectiles[i].vel
@@ -393,27 +394,48 @@ render_projectiles_base :: proc(state: ^structs.Game_State) {
 			dir := [2]f32{math.cos(angle), math.sin(angle)}
 			tail := pos - dir * 9.0
 			tip := pos + dir * 9.0
+			rl.DrawEllipse(i32(pos.x), i32(pos.y + 8.0), 7.5, 3.0, TONE_0)
 			rl.DrawLineEx({tail.x, tail.y}, {tip.x, tip.y}, 4.5, TONE_0)
 			rl.DrawLineEx({tail.x, tail.y}, {tip.x, tip.y}, 3.0, TONE_2)
 			rl.DrawCircleV({tip.x, tip.y}, 3.0, TONE_3)
 		case .Bolt:
+			// Lively ground shadow + streaking shadow wake beneath flying bolt
+			bob := math.sin(t * 24.0 + f32(i) * 2.1) * 1.4
+			sh_pulse := 1.0 + math.sin(t * 24.0 + f32(i) * 2.1) * 0.14
+			shadow_y := pos.y + 9.0 + bob * 0.4
 			speed_sq := vel.x * vel.x + vel.y * vel.y
 			if speed_sq > 1.0 {
 				dir := vel / math.sqrt(speed_sq)
-				tail := pos - dir * 13.0
-				rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.1, TONE_2)
+				tail := pos - dir * (13.0 + bob)
+				rl.DrawLineEx({tail.x, shadow_y}, {pos.x, shadow_y}, rad * 0.95, TONE_0)
+				rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.15, TONE_2)
 			}
+			rl.DrawEllipse(i32(pos.x), i32(shadow_y), (rad + 3.2) * sh_pulse, (rad * 0.62 + 1.2) * sh_pulse, TONE_0)
 			rl.DrawCircleV({pos.x, pos.y}, rad + 1.5, TONE_0)
 			rl.DrawCircleV({pos.x, pos.y}, rad, TONE_3)
 		case .Mana_Orb:
 			aura := state.projectiles[i].aura_radius
+			bob := math.sin(t * 9.0 + f32(i) * 1.7) * 1.5
+			rl.DrawEllipse(i32(pos.x), i32(pos.y + 10.0), rad * 1.15, rad * 0.50, TONE_0)
 			rl.DrawCircleLinesV({pos.x, pos.y}, aura, TONE_2)
-			rl.DrawCircleV({pos.x, pos.y}, rad + 1.5, TONE_0)
-			rl.DrawCircleV({pos.x, pos.y}, rad, TONE_2)
-			rl.DrawCircleV({pos.x, pos.y}, rad * 0.55, TONE_3)
+			rl.DrawCircleV({pos.x, pos.y + bob * 0.5}, rad + 1.5, TONE_0)
+			rl.DrawCircleV({pos.x, pos.y + bob * 0.5}, rad, TONE_2)
+			rl.DrawCircleV({pos.x, pos.y + bob * 0.5}, rad * 0.55, TONE_3)
 		case .Enemy_Bolt:
-			// Hostile enemy bolts also radiate violently in Pass 2
-			rl.DrawCircleV({pos.x, pos.y}, rad * 0.75, TONE_3)
+			// Lively ground shadow + dark wake beneath hostile bolts (radiate chromatically in Pass 2)
+			bob := math.sin(t * 22.0 + f32(i) * 2.7) * 1.6
+			sh_pulse := 1.0 + math.sin(t * 22.0 + f32(i) * 2.7) * 0.16
+			shadow_y := pos.y + 9.5 + bob * 0.45
+			speed_sq := vel.x * vel.x + vel.y * vel.y
+			if speed_sq > 1.0 {
+				dir := vel / math.sqrt(speed_sq)
+				tail := pos - dir * (14.0 + bob)
+				rl.DrawLineEx({tail.x, shadow_y}, {pos.x, shadow_y}, rad * 1.0, TONE_0)
+				rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.1, TONE_0)
+			}
+			rl.DrawEllipse(i32(pos.x), i32(shadow_y), (rad + 3.6) * sh_pulse, (rad * 0.65 + 1.4) * sh_pulse, TONE_0)
+			rl.DrawCircleV({pos.x, pos.y}, rad + 1.2, TONE_0)
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.85, TONE_3)
 		}
 	}
 }
@@ -824,6 +846,7 @@ render_enemies_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 }
 
 render_projectiles_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
+	t := state.run_timer
 	for i in 0 ..< state.projectile_count {
 		proj := state.projectiles[i]
 		pos := proj.pos
@@ -833,18 +856,29 @@ render_projectiles_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		switch proj.kind {
 		case .Bolt:
 			col, specialized, power := ability_vfx_style(&state.player, proj.ability_slot)
+			flicker := 0.88 + 0.12 * math.sin(t * 28.0 + f32(i) * 3.1)
+			speed_sq := vel.x * vel.x + vel.y * vel.y
+			has_dir := speed_sq > 1.0
+			dir := (vel / math.sqrt(speed_sq)) if has_dir else [2]f32{1, 0}
+
 			if specialized {
-				draw_radial_bleed(r, pos, rad * 8.5 * min(power, 1.4), col, 0.52)
-				speed_sq := vel.x * vel.x + vel.y * vel.y
-				if speed_sq > 1.0 {
-					dir := vel / math.sqrt(speed_sq)
-					tail := pos - dir * 18.0
-					rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.5, {col.r, col.g, col.b, 180})
+				draw_radial_bleed(r, pos, rad * 8.8 * min(power, 1.4) * flicker, col, 0.56)
+				if has_dir {
+					tail := pos - dir * (18.0 + 4.0 * flicker)
+					spark := pos - dir * (10.0 + 5.0 * math.sin(t * 34.0 + f32(i)))
+					rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.5, {col.r, col.g, col.b, 190})
+					rl.DrawCircleV({spark.x, spark.y}, rad * 0.55, {255, 255, 255, 170})
 				}
 				rl.DrawCircleV({pos.x, pos.y}, rad * 1.15, col)
-			} else if power > 0.001 {
-				draw_radial_bleed(r, pos, rad * (4.2 + 3.0 * power), col, 0.45 * power)
-				rl.DrawCircleV({pos.x, pos.y}, rad * 0.95, {col.r, col.g, col.b, u8(clamp(165.0 * power, 35.0, 150.0))})
+			} else {
+				// Subtle lively silver shimmer even at Lv.1 (grows brighter & softly tinted as it levels up)
+				mild := max(power, 0.18)
+				draw_radial_bleed(r, pos, rad * (4.0 + 3.2 * mild) * flicker, col, 0.40 * mild)
+				if has_dir {
+					tail := pos - dir * (12.0 + 3.0 * flicker)
+					rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.05, {col.r, col.g, col.b, u8(clamp(150.0 * mild, 30.0, 145.0))})
+				}
+				rl.DrawCircleV({pos.x, pos.y}, rad * 0.95, {col.r, col.g, col.b, u8(clamp(165.0 * mild, 36.0, 150.0))})
 			}
 
 		case .Returning_Knife:
@@ -863,7 +897,7 @@ render_projectiles_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		case .Mana_Orb:
 			col, specialized, power := ability_vfx_style(&state.player, proj.ability_slot)
 			aura := proj.aura_radius
-			pulse := 0.85 + 0.15 * math.sin(state.run_timer * 10.0 + f32(i))
+			pulse := 0.85 + 0.15 * math.sin(t * 10.0 + f32(i))
 			if specialized {
 				draw_radial_bleed(r, pos, aura * 1.25 * pulse, col, 0.58 * min(power, 1.4))
 				rl.DrawCircleLinesV({pos.x, pos.y}, aura, {col.r, col.g, col.b, 165})
@@ -874,9 +908,18 @@ render_projectiles_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 			}
 
 		case .Enemy_Bolt:
-			draw_radial_bleed(r, pos, rad * 7.5, BOSS_CHROMATIC_COLOR, 0.62)
-			rl.DrawCircleV({pos.x, pos.y}, rad * 1.25, BOSS_CHROMATIC_COLOR)
-			rl.DrawCircleV({pos.x, pos.y}, rad * 0.55, {255, 220, 235, 255})
+			flicker := 0.85 + 0.15 * math.sin(t * 26.0 + f32(i) * 3.7)
+			draw_radial_bleed(r, pos, rad * 8.2 * flicker, BOSS_CHROMATIC_COLOR, 0.66)
+			speed_sq := vel.x * vel.x + vel.y * vel.y
+			if speed_sq > 1.0 {
+				dir := vel / math.sqrt(speed_sq)
+				tail := pos - dir * (16.0 + 5.0 * flicker)
+				spark := pos - dir * (9.0 + 5.0 * math.sin(t * 32.0 + f32(i) * 1.9))
+				rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.55, {BOSS_CHROMATIC_COLOR.r, BOSS_CHROMATIC_COLOR.g, BOSS_CHROMATIC_COLOR.b, 195})
+				rl.DrawCircleV({spark.x, spark.y}, rad * 0.52, {255, 195, 225, 185})
+			}
+			rl.DrawCircleV({pos.x, pos.y}, rad * (1.20 + 0.12 * flicker), BOSS_CHROMATIC_COLOR)
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.58, {255, 220, 235, 255})
 		}
 	}
 }
@@ -886,7 +929,7 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 	p_pos := player.pos
 	p_rad := player.radius
 
-	// Sweep arc trail & ground hue-bleed
+	// Sweep arc trail & ground glow (mild silver-steel glow from Lv.1; intensifies on level-up; chromatic when specialized)
 	if player.melee_swing_timer > 0 {
 		col, specialized, power := ability_vfx_style(player, player.melee_swing_slot)
 		progress := 1.0 - (player.melee_swing_timer / structs.MELEE_SWING_VISUAL_DUR)
@@ -897,18 +940,26 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		end_deg := center_deg + half_deg
 		swing_range := player.melee_swing_range
 
+		blade_deg := start_deg + (end_deg - start_deg) * progress
+		blade_rad := blade_deg * (math.PI / 180.0)
+		blade_tip := [2]f32{
+			p_pos.x + math.cos(blade_rad) * swing_range,
+			p_pos.y + math.sin(blade_rad) * swing_range,
+		}
 		bleed_center := p_pos + player.melee_swing_dir * (swing_range * 0.55)
 		if specialized {
 			draw_radial_bleed(r, bleed_center, swing_range * 1.35, col, 0.65 * fade * min(power, 1.4))
 			rl.DrawCircleSector({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(125.0 * fade)})
 			rl.DrawCircleSectorLines({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(230.0 * fade)})
-		} else if power > 0.001 {
-			draw_radial_bleed(r, bleed_center, swing_range * 0.85, col, 0.42 * fade * power)
-			rl.DrawCircleSectorLines({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(clamp(160.0 * fade * power, 25.0, 125.0))})
+		} else {
+			mild := max(power, 0.24)
+			draw_radial_bleed(r, bleed_center, swing_range * 0.85, col, 0.36 * fade * mild)
+			draw_radial_bleed(r, blade_tip, 28.0 + 14.0 * mild, col, 0.48 * fade * mild)
+			rl.DrawCircleSectorLines({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(clamp(165.0 * fade * mild, 36.0, 130.0))})
 		}
 	}
 
-	// Stab deep thrust glow & tip bleed
+	// Stab deep thrust glow & tip gleam (mild glow from Lv.1)
 	if player.stab_visual_timer > 0 {
 		col, specialized, power := ability_vfx_style(player, player.stab_slot)
 		fade := clamp(player.stab_visual_timer / structs.STAB_VISUAL_DUR, f32(0.0), f32(1.0))
@@ -919,13 +970,15 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 			draw_radial_bleed(r, mid, player.stab_range * 0.75, col, 0.55 * fade * min(power, 1.4))
 			draw_radial_bleed(r, tip, 48.0, col, 0.70 * fade)
 			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 7.0, {col.r, col.g, col.b, u8(190.0 * fade)})
-		} else if power > 0.001 {
-			draw_radial_bleed(r, tip, 26.0 + 14.0 * power, col, 0.45 * fade * power)
-			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 4.5, {col.r, col.g, col.b, u8(clamp(155.0 * fade * power, 25.0, 120.0))})
+		} else {
+			mild := max(power, 0.26)
+			draw_radial_bleed(r, mid, player.stab_range * 0.45, col, 0.28 * fade * mild)
+			draw_radial_bleed(r, tip, 26.0 + 14.0 * mild, col, 0.48 * fade * mild)
+			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 4.5, {col.r, col.g, col.b, u8(clamp(160.0 * fade * mild, 36.0, 125.0))})
 		}
 	}
 
-	// Lunge kinetic burst
+	// Lunge kinetic burst (mild glow from Lv.1)
 	if player.lunge_timer > 0 {
 		col, specialized, power := ability_vfx_style(player, player.lunge_slot)
 		start := p_pos + player.lunge_dir * (p_rad + 2.0)
@@ -933,9 +986,10 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		if specialized {
 			draw_radial_bleed(r, tip, 64.0, col, 0.65 * min(power, 1.4))
 			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 10.0, {col.r, col.g, col.b, 195})
-		} else if power > 0.001 {
-			draw_radial_bleed(r, tip, 30.0 + 14.0 * power, col, 0.42 * power)
-			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 6.0, {col.r, col.g, col.b, u8(clamp(155.0 * power, 25.0, 120.0))})
+		} else {
+			mild := max(power, 0.26)
+			draw_radial_bleed(r, tip, 30.0 + 14.0 * mild, col, 0.44 * mild)
+			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 6.0, {col.r, col.g, col.b, u8(clamp(160.0 * mild, 36.0, 125.0))})
 		}
 	}
 
