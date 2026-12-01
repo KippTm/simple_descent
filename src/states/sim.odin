@@ -368,7 +368,8 @@ update_wave_progression :: proc(state: ^structs.Game_State, dt: f32) -> bool {
 	if state.last_healed_wave < state.wave {
 		state.last_healed_wave = state.wave
 		if state.player.hp > 0 {
-			state.player.hp = min(state.player.max_hp, state.player.hp + f32(structs.WAVE_CLEAR_HEAL))
+			heal := structs.wave_clear_heal_amount(state.wave)
+			state.player.hp = min(state.player.max_hp, state.player.hp + heal)
 		}
 	}
 

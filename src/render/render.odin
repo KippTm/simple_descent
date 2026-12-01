@@ -1246,7 +1246,7 @@ render_wave_gap_banner :: proc(state: ^structs.Game_State, palette: Layer_Palett
 	rl.DrawRectangle(box_x, box_y, box_w, box_h, c0)
 	rl.DrawRectangleLines(box_x, box_y, box_w, box_h, c2)
 
-	draw_centered_text(fmt.ctprintf("WAVE %d CLEARED  (+%.0f HP)", state.wave, f32(structs.WAVE_CLEAR_HEAL)), box_y + 10, 20, c3)
+	draw_centered_text(fmt.ctprintf("WAVE %d CLEARED  (+%.0f HP)", state.wave, structs.wave_clear_heal_amount(state.wave)), box_y + 10, 20, c3)
 	draw_centered_text(
 		fmt.ctprintf("Next Wave (%d) in %.1fs", state.wave + 1, remaining),
 		box_y + 36,
@@ -1289,7 +1289,7 @@ render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl
 		dir := delta / dist
 		perp := [2]f32{-dir.y, dir.x}
 
-		margin: f32 = 24.0
+		margin: f32 = 30.0
 		half_x := w * 0.5 - margin
 		half_y := h * 0.5 - margin
 
@@ -1312,11 +1312,11 @@ render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl
 		} else if kind == .Ranged_Shooter {
 			color = RANGED_CHROMATIC_COLOR
 		} else {
-			color = palette_color(palette, 2, 225)
+			color = palette_color(palette, 3, 230)
 		}
 
-		tip_len: f32 = 12.0 if (is_boss || is_guardian) else (10.0 if is_elite else 8.0)
-		half_w: f32 = 7.5 if (is_boss || is_guardian) else (6.0 if is_elite else 5.0)
+		tip_len: f32 = 18.0 if (is_boss || is_guardian) else (15.0 if is_elite else 12.5)
+		half_w: f32 = 11.0 if (is_boss || is_guardian) else (9.0 if is_elite else 7.5)
 
 		tip := edge_pos + dir * tip_len
 		base := edge_pos - dir * (tip_len * 0.5)
@@ -1324,9 +1324,8 @@ render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl
 		right := base + perp * half_w
 
 		rl.DrawTriangle({tip.x, tip.y}, {left.x, left.y}, {right.x, right.y}, color)
-		if is_boss || is_elite || is_guardian {
-			rl.DrawTriangleLines({tip.x, tip.y}, {left.x, left.y}, {right.x, right.y}, palette_color(palette, 3))
-		}
+		outline_col := palette_color(palette, 3) if (is_boss || is_elite || is_guardian) else palette_color(palette, 0, 235)
+		rl.DrawTriangleLines({tip.x, tip.y}, {left.x, left.y}, {right.x, right.y}, outline_col)
 	}
 
 	for i in 0 ..< state.enemy_count {

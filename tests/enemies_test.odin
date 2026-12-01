@@ -16,7 +16,7 @@ test_enemy_tiers_strictly_stronger_from_base :: proc(t: ^testing.T) {
 	testing.expect_value(t, base.base_hp, f32(40.0))
 	testing.expect_value(t, base.base_damage, f32(12.0))
 	testing.expect_value(t, base.radius, f32(10.0))
-	testing.expect_value(t, base.xp_reward, f32(1.2))
+	testing.expect_value(t, base.xp_reward, f32(2.0))
 
 	// Every successive tier must be strictly stronger in HP, damage, and XP
 	ordered := [?]structs.Enemy_Kind{
@@ -477,18 +477,26 @@ test_wave_clear_slight_heal_once_per_wave :: proc(t: ^testing.T) {
 	state.enemy_count = 0
 	state.player.hp = 60.0
 
-	// First tick with 0 wave enemies heals once by WAVE_CLEAR_HEAL (10 HP)
+	// First tick with 0 wave enemies heals once by Wave 1 heal amount (10 HP)
 	states.update_wave_progression(state, 1.0)
-	testing.expect_value(t, state.player.hp, f32(60.0 + structs.WAVE_CLEAR_HEAL))
+	testing.expect_value(t, state.player.hp, f32(60.0) + structs.wave_clear_heal_amount(1))
 
 	// Subsequent ticks during the same inter-wave gap must NOT heal again
 	states.update_wave_progression(state, 1.0)
-	testing.expect_value(t, state.player.hp, f32(60.0 + structs.WAVE_CLEAR_HEAL))
+	testing.expect_value(t, state.player.hp, f32(60.0) + structs.wave_clear_heal_amount(1))
 
-	// Clearing Wave 2 heals once more, clamped at max_hp
+	// Clearing later waves heals more due to wave_heal_multiplier
+	testing.expect(t, structs.wave_clear_heal_amount(5) > structs.wave_clear_heal_amount(1), "Expected wave heal to scale up with wave number")
+
 	states.update_wave_progression(state, structs.WAVE_GAP_DURATION) // spawns Wave 2
 	testing.expect_value(t, state.wave, 2)
 	state.enemy_count = 0
+	state.player.hp = 50.0
+	states.update_wave_progression(state, 0.5)
+	testing.expect_value(t, state.player.hp, f32(50.0) + structs.wave_clear_heal_amount(2))
+
+	// Clamps cleanly at max_hp
+	state.wave = 5
 	state.player.hp = state.player.max_hp - 4.0
 	states.update_wave_progression(state, 0.5)
 	testing.expect_value(t, state.player.hp, state.player.max_hp)

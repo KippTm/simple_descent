@@ -42,7 +42,7 @@ ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
 		base_speed       = 92.0,
 		speed_jitter     = 12.0,
 		radius           = 10.0,
-		xp_reward        = 1.2,
+		xp_reward        = 2.0,
 		min_wave         = 1,
 		aggro_range      = 380.0,
 	},
@@ -55,7 +55,7 @@ ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
 		base_speed       = 126.0,
 		speed_jitter     = 12.0,
 		radius           = 9.5,
-		xp_reward        = 1.8,
+		xp_reward        = 3.2,
 		min_wave         = 2,
 		aggro_range      = 440.0,
 	},
@@ -68,7 +68,7 @@ ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
 		base_speed       = 88.0,
 		speed_jitter     = 8.0,
 		radius           = 11.5,
-		xp_reward        = 2.6,
+		xp_reward        = 4.5,
 		min_wave         = 3,
 		aggro_range      = 440.0,
 		preferred_range  = 220.0,
@@ -86,7 +86,7 @@ ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
 		base_speed       = 72.0,
 		speed_jitter     = 6.0,
 		radius           = 15.0,
-		xp_reward        = 4.2,
+		xp_reward        = 7.5,
 		min_wave         = 4,
 		aggro_range      = 360.0,
 	},
@@ -99,7 +99,7 @@ ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
 		base_speed       = 108.0,
 		speed_jitter     = 6.0,
 		radius           = 16.5,
-		xp_reward        = 7.0,
+		xp_reward        = 12.5,
 		min_wave         = 6,
 		aggro_range      = 460.0,
 	},
@@ -112,7 +112,7 @@ ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
 		base_speed       = 82.0,
 		speed_jitter     = 4.0,
 		radius           = 22.0,
-		xp_reward        = 16.0,
+		xp_reward        = 28.0,
 		min_wave         = 5,
 		aggro_range      = 520.0,
 		attack_range     = 420.0,
@@ -125,12 +125,14 @@ ENEMY_DEFS := [Enemy_Kind]Enemy_Def {
 // Very gentle per-wave enemy scaling multiplier.
 // Wave 1 (or <= 1) is 1.0x (exact base stats).
 // Each subsequent wave adds +2% HP/damage, +0.5% speed (capped at 1.5x), +6% aggro range (capped at 2.2x),
-// and gently dampens per-kill XP so dense high-wave hordes don't snowball attack levels.
+// +12% wave-clear heal (capped at 3.5x), and gently dampens per-kill XP so dense high-wave hordes don't snowball.
 WAVE_STRENGTH_STEP  :: 0.02
 WAVE_SPEED_STEP     :: 0.005
 WAVE_SPEED_MULT_CAP :: 1.50
 WAVE_AGGRO_STEP     :: 0.06
 WAVE_AGGRO_MULT_CAP :: 2.20
+WAVE_HEAL_STEP      :: 0.12
+WAVE_HEAL_MULT_CAP  :: 3.50
 WAVE_XP_DECAY_STEP  :: 0.075
 WAVE_XP_MULT_FLOOR  :: 0.40
 
@@ -144,6 +146,14 @@ wave_speed_multiplier :: #force_inline proc(wave: int) -> f32 {
 
 wave_aggro_multiplier :: #force_inline proc(wave: int) -> f32 {
 	return min(1.0 + f32(WAVE_AGGRO_STEP) * f32(max(wave - 1, 0)), f32(WAVE_AGGRO_MULT_CAP))
+}
+
+wave_heal_multiplier :: #force_inline proc(wave: int) -> f32 {
+	return min(1.0 + f32(WAVE_HEAL_STEP) * f32(max(wave - 1, 0)), f32(WAVE_HEAL_MULT_CAP))
+}
+
+wave_clear_heal_amount :: #force_inline proc(wave: int) -> f32 {
+	return f32(WAVE_CLEAR_HEAL) * wave_heal_multiplier(wave)
 }
 
 wave_xp_multiplier :: #force_inline proc(wave: int) -> f32 {
