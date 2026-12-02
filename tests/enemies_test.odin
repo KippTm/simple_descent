@@ -172,6 +172,51 @@ test_ranged_shooter_fires_and_damages_player :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_ranged_shooter_collision_deals_no_damage :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	state.wave = 1
+	entities.init_player(&state.player, {.Reflect, .Mana_Shield, .Dash})
+	state.player.pos = {0, 0}
+
+	// Place Ranged_Shooter directly overlapping the player with attack timer not ready
+	entities.spawn_enemy(state, {5, 0}, .Ranged_Shooter)
+	state.enemies[0].attack_timer = 5.0
+	start_enemy_hp := state.enemies[0].hp
+
+	// Activate Mana Shield and verify collision does not drain shield, deal HP damage, or trigger i-frames
+	abilities.trigger_ability(state, 1, {1, 0}, {0, 0})
+	start_shield := state.player.shield_hp
+	testing.expect(t, start_shield > 0, "Expected Mana Shield to be active")
+
+	entities.grid_rebuild(state)
+	entities.update_enemies(state, 1.0 / 60.0)
+
+	testing.expect_value(t, state.player.hp, state.player.max_hp)
+	testing.expect_value(t, state.player.shield_hp, start_shield)
+	testing.expect_value(t, state.player.invuln_timer, f32(0.0))
+	testing.expect(
+		t,
+		linalg.distance(state.player.pos, state.enemies[0].pos) >= state.player.radius + state.enemies[0].radius,
+		"Expected colliding ranged enemy to still be pushed out of player overlap",
+	)
+
+	// Move Ranged_Shooter back into contact while Reflect is active -> no melee parry damage or XP
+	state.enemies[0].pos = {5, 0}
+	abilities.trigger_ability(state, 0, {1, 0}, {0, 0})
+	testing.expect(t, state.player.reflect_timer > 0, "Expected Reflect to be active")
+
+	entities.grid_rebuild(state)
+	entities.update_enemies(state, 1.0 / 60.0)
+
+	testing.expect_value(t, state.player.hp, state.player.max_hp)
+	testing.expect_value(t, state.player.invuln_timer, f32(0.0))
+	testing.expect_value(t, state.enemies[0].hp, start_enemy_hp)
+	testing.expect_value(t, state.player.abilities[0].xp, f32(0.0))
+}
+
+@(test)
 test_reflect_parries_enemy_bolt :: proc(t: ^testing.T) {
 	state := new(structs.Game_State)
 	defer free(state)

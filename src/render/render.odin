@@ -1843,7 +1843,7 @@ render_menu :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
 	draw_centered_text("PROJECT DESCENT", y_off + 180, 56, c3)
 	draw_centered_text("Action Roguelike Prototype", y_off + 250, 22, c2)
 
-	options := [4]cstring{"START RUN", "RUNS", "SETTINGS", "QUIT"}
+	options := [4]cstring{"START RUN", "BEST RUNS", "SETTINGS", "QUIT"}
 	for i in 0 ..< len(options) {
 		selected := state.menu_selection == i
 		label := fmt.ctprintf("> %s <", options[i]) if selected else options[i]

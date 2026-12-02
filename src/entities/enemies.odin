@@ -307,17 +307,20 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 		hit_dist_sq := linalg.length2(hit_diff)
 		contact_dist := player_rad + e_rad
 		if hit_dist_sq <= contact_dist * contact_dist {
-			contact_dmg := state.enemies[i].damage
-			if state.player.reflect_timer > 0 {
-				state.enemies[i].pos = new_pos
-				abilities.on_player_reflect_hit(state, i, contact_dmg)
-				new_pos = state.enemies[i].pos
-			} else if state.player.invuln_timer <= 0 {
-				remaining_dmg := abilities.absorb_with_mana_shield(state, contact_dmg)
-				if remaining_dmg > 0 {
-					state.player.hp = max(0, state.player.hp - remaining_dmg)
+			// Ranged enemies (preferred_range > 0) deal damage via projectiles only, not on collision
+			if def.preferred_range <= 0 {
+				contact_dmg := state.enemies[i].damage
+				if state.player.reflect_timer > 0 {
+					state.enemies[i].pos = new_pos
+					abilities.on_player_reflect_hit(state, i, contact_dmg)
+					new_pos = state.enemies[i].pos
+				} else if state.player.invuln_timer <= 0 {
+					remaining_dmg := abilities.absorb_with_mana_shield(state, contact_dmg)
+					if remaining_dmg > 0 {
+						state.player.hp = max(0, state.player.hp - remaining_dmg)
+					}
+					state.player.invuln_timer = structs.PLAYER_IFRAME_DURATION
 				}
-				state.player.invuln_timer = structs.PLAYER_IFRAME_DURATION
 			}
 			if hit_dist_sq > 0.0001 {
 				hit_dist := math.sqrt(hit_dist_sq)
