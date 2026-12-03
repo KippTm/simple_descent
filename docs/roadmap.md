@@ -1,92 +1,74 @@
 # Implementation Roadmap: Project Descent
 
-This roadmap outlines the implementation milestones for **Project Descent**, grounded in [spec.md](spec.md) and the starter prototype in [main.odin](../src/main.odin).
+This roadmap tracks completed milestones and upcoming work for **Project Descent**, grounded in [spec.md](spec.md) and [art.md](art.md).
 
 ---
 
-## Current Baseline (Already in `src/main.odin`)
-- `#soa` fixed-capacity pools (`Enemy`, `Projectile`) with $O(1)$ swap-and-pop removal
-- Zero-allocation spatial hash grid (`grid_rebuild`) for broad-phase queries
-- Basic player movement, camera tracking, and auto-firing projectile loop
-- Scaffolding for `grant_ability_xp`, `grant_specialization`, and `apply_ability_hit`
+## Completed Foundation (Phases 0–3)
+
+### Phase 0: Modular Architecture — *Done*
+- Split codebase into focused packages: `src/structs/`, `src/entities/`, `src/abilities/`, `src/states/`, `src/render/`, plus unit tests in `tests/`.
+- `#soa` fixed-capacity pools (`Enemy`, `Projectile`, `Ground_Hazard`) with $O(1)$ swap-and-pop removal and zero-allocation spatial hash grid (`grid_rebuild`).
+- State machine covering Menu, Loadout Select, Playing, Paused, Settings (resolution/fullscreen), Top-3 Best Runs (`runs.save`), Upgrade Focus Select, and Spire Infusion Select.
+
+### Phase 1: Core Combat, 12 Abilities & Loadout — *Done*
+- Full 12-ability registry across Physical (`Sweep`, `Stab`, `Reflect`, `Knife_Throw`, `Lunge`), Magical (`Mana_Bolt`, `Mana_Shield`, `Mana_Nova`, `Mana_Orb`), and Utility (`Dash`, `Haste`, `Mend`) with 3-slot loadout selection.
+- "Muscle Memory" usage-based XP & exponential leveling, plus milestone Upgrade Focus selection every 3 levels.
+- Player HP, slow passive HP regen, mana pool/regen, i-frames, full HP & mana restoration between waves, and wave progress + wave timer HUD tracker.
+
+### Phase 2: Layer 1 Basic Elements & Multi-Pass Lighting Pipeline — *Done*
+- Data-driven Layer 1 basic element specializations (`Fire`, `Water`, `Earth`, `Wind`) with single-slot level-cost trade-offs, status effects (`Burn`, `Slow`, `Crush`), and `#soa` `Ground_Hazard` pool (11/12 abilities eligible; `Mend` excluded on Layer 1).
+- Multi-pass `480×270` 4-color `palette_swap.fs` + chromatic bleed `composite.fs` pipeline with ambient darkness, player lantern, spell illumination pools, and dynamic directional cast shadows.
+
+### Phase 3: Enemy Roster, Wave Pacing & Layer 1 Element Spires — *Done (Layer 1 Core)*
+- 6-tier enemy roster (`Basic_Chaser`, `Fast_Stalker`, `Ranged_Shooter` with projectile-only damage, `Heavy_Brute`, `Elite_Vanguard`, `Boss`) with spread-out pack spawning, aggro ranges, and gentle per-wave scaling.
+- Searchable Layer 1 Basic Element Spires spawning from Wave 5+, sealed behind Elemental Spire Guardians (including the Fire Spire Guardian's 2-ability Layer 1 kit: Exploding Fireball + Flame Dash).
 
 ---
 
-## Phase 0: Split it out
-**Goal:** Outline the game architecture fully in terms of entities and split main.odin into multiple files.
+## Phase 4 (Current Next Priority): Art, Audio & Steam Demo Readiness
+**Goal:** Replace placeholder procedural shapes and silence with cohesive pixel art, sound effects, music, and combat juice so playable demos, screenshots, GIFs, and trailers can be produced for Steam and public showcases.
 
 - **Deliverables:**
-  - **Code Organization:** Split `src/main.odin` into focused files (`sim.odin`, `render.odin`, `abilities.odin`, `monuments.odin`).
-
-## Phase 1: Core Combat & The 3 Starting Abilities
-**Goal:** Replace the single auto-firing prototype with the full 3-ability loadout and "Muscle Memory" usage-based leveling.
-
-- **Deliverables:**
-  1. **3 Base Abilities:**
-     - *Melee Sweep* (short-range arc/cone using spatial hash neighborhood query)
-     - *Targeted Projectile* (cursor-aimed ranged attack)
-     - *Defensive Dash / Shield* (mobility + i-frames or damage block)
-  2. **Muscle Memory Leveling:**
-     - Award ability XP on successful execution (hit landed, damage blocked/dodged).
-     - Tune `xp_for_next_level` curve and flat-% stat scaling per level.
-  3. **Player Health & Game Over Loop:**
-     - Player HP, invulnerability frames on hit, and a clean death/restart flow.
-  4. **Minimal Combat HUD:**
-     - Ability cooldowns, current ability levels/XP bars, and player HP.
-- **Done When:** You can fight waves using all 3 abilities, see them level up from use, and die/restart cleanly.
+  1. **Pixel-Art Sprite Pipeline (4-Tone Grayscale -> `palette_swap.fs`):**
+     - Author 4-tone grayscale (`0, 85, 170, 255`) sprite sheets so all layer palette swaps and chromatic lighting work automatically:
+       - Player wanderer (idle, run, attack/cast, dash, hurt frames).
+       - 6 enemy tiers + distinct Spire Guardian silhouettes/crowns.
+       - Layer 1 ruined tileset (flagstones, cracked slabs, moss/ash variants, broken pillars, plinths) and carved Element Spire obelisks.
+       - Crisp pixel-art HUD ability icons and UI chrome frames.
+  2. **Audio Engine & Soundscape (`raylib` Audio):**
+     - Initialize audio device and add Master / SFX / Music volume sliders and mute toggles to the Settings menu (persisted across sessions).
+     - **Combat & UI SFX:** Melee swing/stab whooshes, mana bolt/orb/nova casts, fireball launch & explosion, Reflect parry clang, enemy hit/death thuds, player hurt, dash burst, ability level-up chime, wave clear fanfare, Spire Guardian unlock, Spire infusion, and menu navigation clicks.
+     - **Music & Ambience:** Looping dark atmospheric Layer 1 track + subtle ambient wind/ruin bed (with boss/guardian intensity layer or clean loop transitions).
+  3. **Game Feel & Combat Juice:**
+     - Directional micro screen-shake (heavy hits, fireball blasts, parries, nova), brief hitstop on crits/parries/boss kills, floating damage & level-up popups, and crisp particle bursts.
+  4. **Demo & Steam Packaging:**
+     - Tight vertical-slice demo flow (clear onboarding controls/tooltips, clean game-over summary, quick restart).
+     - Reproducible Linux & Windows release builds with bundled assets.
+     - Steam store readiness: high-contrast gameplay capture clips/GIFs showcasing 4-color ruins, dynamic shadows, and chromatic elemental specializations.
+- **Done When:** A stranger can launch the build, immediately feel the audiovisual punch of combat and atmosphere, and the game looks and sounds sharp enough to record Steam trailer footage and distribute a public demo.
 
 ---
 
-## Phase 2: Layer 1 Basic Element Specializations & Status Effects
-**Goal:** Make Layer 1's four basic element specializations (`Fire`, `Water`, `Earth`, `Wind`) mechanically distinct and data-driven (reserving other specializations such as `Blood`, `Ice`, `Storm` for Layer 2+).
+## Phase 5: Guardian Kits, Wave Limits & Multi-Layer Progression (MVP Complete)
+**Goal:** Deepen Layer 1 boss encounters, introduce the Teleporter / Stage Descent loop, and expand into Layer 2+.
 
 - **Deliverables:**
-  1. **Status Effect & Ground Hazard System:**
-     - Add status timers (`Burn`, `Slow`, `Crush`) to the `#soa` enemy pool and a zero-allocation `#soa` `Ground_Hazard` pool for elemental trails, pools, seismic slams, and wind gusts.
-  2. **Specialization Eligibility & Creative Utility Scaling:**
-     - Allow almost all abilities (11 of 12, including `Reflect`) to take Layer 1 basic elements while leaving `Mend` unable to take any specialization on Layer 1, with creative defensive/utility evolutions (e.g., Fire Dash leaves a burning fire trail, Water Dash leaves slowing pools, Earth Dash slams on takeoff/landing, Wind Dash surges with gale gusts; elemental Reflect parry bursts & infused bolts, Haste wakes/pulses, and Mana Shield retaliation/fortify — see [specializations.md](specializations.md)).
-     - Enforce the single-slot rule and level-cost trade-off in `grant_specialization` (first is free at tier 1; deepening or overwriting costs levels equal to tiers gained).
-  3. **Visual Readability:**
-     - Distinct chromatic hues and environmental hue-bleed via the multi-pass 4-color + VFX pipeline ([art.md](art.md)).
-- **Done When:** Each of the 4 Layer 1 basic elements visibly and mechanically alters eligible physical, magical, and utility abilities.
+  1. **Complete Layer 1 Spire Guardian Kits:**
+     - Upgrade Water, Earth, and Wind Spire Guardians to distinct 2-ability kits (matching the Fire Guardian's primary + utility design).
+  2. **Wave Clear Time Limits & Pressure Mechanics:**
+     - Build on the HUD wave timer (`wave_timer`) to support optional/escalating wave clear time limits or bonus rewards for fast clears.
+  3. **Teleporter Event & Multi-Layer Descent:**
+     - Spawn the Stage Teleporter upon meeting the zone quota; lock the player into a Teleporter holdout boss event and descend to Layer 2+ with steeper scaling and new layer palettes.
+  4. **Layer 2+ Monuments & Advanced Specializations:**
+     - Introduce Layer 2+ specializations (`Blood`, `Ice`, `Storm`) and additional Monument archetypes (Proximity, Sacrifice, Skill-Check challenges for unlocking ability slots 4–6).
+- **Done When:** You can descend across multiple distinct layers via the Teleporter event, fighting distinct multi-ability guardians and unlocking deeper specializations.
 
 ---
 
-## Phase 3: Element Spires, Guardians & Risk/Reward Exploration
-**Goal:** Turn the open arena into an exploration-driven map with guarded Spires and Risk vs. Reward decisions.
+## Phase 6: Scale, Performance & Pre-Launch Polish
+**Goal:** Lock in rock-solid performance at extreme horde densities and long-run balance.
 
 - **Deliverables:**
-  1. **Layer 1 Basic Element Spires (Wave 5+):**
-     - Spawn **only** `Fire`, `Water`, `Earth`, and `Wind` spires on Layer 1, never earlier than Wave 5, placed far out so the player must search the ruins to find them. (Layer 2+ may introduce different spire pools.)
-  2. **Specialized Spire Guardians:**
-     - Each Spire is sealed and defended by a significantly tougher Elemental Spire Guardian wielding that Spire's element in combat; defeating it unlocks the Spire.
-  3. **Spire Infusion UI & Future Monument Types:**
-     - World-space prompts (`[E]`) and an infusion overlay displaying eligibility, element effects, and level cost; extensible to Proximity, Sacrifice, and Skill-Check monuments on deeper layers.
-- **Done When:** Layer 1 basic element spires spawn from Wave 5+, must be searched for and unlocked by defeating their Guardian, and infuse eligible abilities.
-
----
-
-## Phase 4: Enemy Variety, Teleporter Loop & Difficulty Scaling (MVP Complete)
-**Goal:** Complete the *Risk of Rain 2*-inspired stage loop and hit the MVP milestone.
-
-- **Deliverables:**
-  1. **Enemy Roster (MVP):**
-     - *Basic Chaser* (swarm separation + player steering)
-     - *Ranged Shooter* (maintains distance, fires enemy projectiles)
-     - *Stage Boss* (high HP, telegraphed attacks, spawns during Teleporter event)
-  2. **Mob Quota & Teleporter Event:**
-     - Track stage kills against a quota; spawn the Teleporter once met.
-     - Activating locks the player in a confined arena radius and spawns the Boss/elite horde.
-     - Surviving advances to the next Stage (resets map/monuments, keeps player loadout).
-  3. **Continuous + Stage Difficulty Scaling:**
-     - Scale enemy HP, speed, and spawn density continuously over time and steeply per stage.
-- **Done When:** You can play an endless run across multiple stages, scaling in difficulty, fighting both enemy types and bosses.
-
----
-
-## Phase 5: Polish, Architecture & Audio/Visual Juice
-**Goal:** Elevate game feel, performance at scale, and code modularity.
-
-- **Deliverables:**
-  - **Audio & Juice:** Hitstop/screen-shake, damage numbers, pixel-art sprites, and `raylib` SFX for hits, level-ups, and monument activations.
-  - **Stress Testing:** Profile 5,000–16,384 active enemies to verify 60+ FPS with zero mid-frame heap allocations.
+  - **Stress Testing:** Profile 5,000–16,384 active enemies with sprite batching, spatial hash queries, and dynamic shadows to verify 60+ FPS with zero mid-frame heap allocations.
+  - **Balance & Meta Tuning:** Tune wave curves, ability focus scaling, passive HP regen, and mana economy across deep endless runs.
