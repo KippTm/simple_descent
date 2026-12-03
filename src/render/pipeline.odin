@@ -84,11 +84,14 @@ Renderer :: struct {
 	bleed_strength:     f32,
 }
 
-load_fragment_shader :: proc(disk_path: cstring, embedded_src: string) -> rl.Shader {
+load_fragment_shader :: proc(disk_path: cstring, embedded_src: string, required_uniform: cstring) -> rl.Shader {
 	if rl.FileExists(disk_path) {
 		shader := rl.LoadShader(nil, disk_path)
-		if shader.id != 0 {
+		if shader.id != 0 && rl.GetShaderLocation(shader, required_uniform) >= 0 {
 			return shader
+		}
+		if shader.id != 0 {
+			rl.UnloadShader(shader)
 		}
 	}
 	c_src := strings.clone_to_cstring(embedded_src, context.temp_allocator)
@@ -99,6 +102,9 @@ generate_radial_glow_texture :: proc() -> rl.Texture2D {
 	img := rl.GenImageColor(GLOW_TEX_SIZE, GLOW_TEX_SIZE, {0, 0, 0, 0})
 	defer rl.UnloadImage(img)
 
+	// Write un-premultiplied {255, 255, 255, a} pixels directly so BLEND_ADDITIVE
+	// (GL_SRC_ALPHA, GL_ONE) does NOT square the falloff into (1 - dist)^4.
+	pixels := ([^][4]u8)(img.data)
 	half := f32(GLOW_TEX_SIZE) * 0.5
 	for y in 0 ..< GLOW_TEX_SIZE {
 		for x in 0 ..< GLOW_TEX_SIZE {
@@ -106,11 +112,11 @@ generate_radial_glow_texture :: proc() -> rl.Texture2D {
 			dy := (f32(y) + 0.5 - half) / half
 			dist := math.sqrt(dx * dx + dy * dy)
 			if dist < 1.0 {
-				// Smooth candle-like radial light falloff (broad gentle penumbra, bright core, exact 0 at rim)
+				// Smooth broad light falloff (strong mid-range illumination, exact 0 at rim)
 				t := 1.0 - dist
-				falloff := t * t * (0.85 + 0.15 * t)
+				falloff := math.pow(t, f32(1.65))
 				a := u8(clamp(falloff * 255.0, f32(0.0), f32(255.0)))
-				rl.ImageDrawPixel(&img, i32(x), i32(y), {255, 255, 255, a})
+				pixels[y * GLOW_TEX_SIZE + x] = {255, 255, 255, a}
 			}
 		}
 	}
@@ -126,19 +132,19 @@ init_renderer :: proc() -> Renderer {
 	r.vfx_rt = rl.LoadRenderTexture(VIRTUAL_W, VIRTUAL_H)
 
 	rl.SetTextureFilter(r.world_rt.texture, .POINT)
-	rl.SetTextureFilter(r.vfx_rt.texture, .POINT)
+	rl.SetTextureFilter(r.vfx_rt.texture, .BILINEAR)
 
 	r.glow_tex = generate_radial_glow_texture()
 
-	r.palette_shader = load_fragment_shader("assets/shaders/palette_swap.fs", PALETTE_SWAP_FS_EMBEDDED)
+	r.palette_shader = load_fragment_shader("assets/shaders/palette_swap.fs", PALETTE_SWAP_FS_EMBEDDED, "u_palette")
 	r.palette_loc = rl.GetShaderLocation(r.palette_shader, "u_palette")
 	r.hit_flash_loc = rl.GetShaderLocation(r.palette_shader, "u_hit_flash")
 
-	r.composite_shader = load_fragment_shader("assets/shaders/composite.fs", COMPOSITE_FS_EMBEDDED)
+	r.composite_shader = load_fragment_shader("assets/shaders/composite.fs", COMPOSITE_FS_EMBEDDED, "u_vfx_tex")
 	r.vfx_tex_loc = rl.GetShaderLocation(r.composite_shader, "u_vfx_tex")
 	r.bleed_strength_loc = rl.GetShaderLocation(r.composite_shader, "u_bleed_strength")
 
-	r.bleed_strength = 0.72
+	r.bleed_strength = 0.78
 	set_layer_palette(&r, PALETTE_ASH_RUINS)
 	set_hit_flash(&r, false)
 	return r

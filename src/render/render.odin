@@ -81,13 +81,20 @@ render_gameplay_passes :: proc(r: ^Renderer, state: ^structs.Game_State, camera:
 	vcam := make_virtual_camera(camera)
 	bg_dark := palette_color(theme.palette, 0)
 
-	// Pass 1: Strict 4-Color Base World (ruins, spires, standard mobs, player)
+	// Pass 1: Strict 4-Color Base World with Dynamic Ground Cast Shadows
 	rl.BeginTextureMode(r.world_rt)
 	rl.ClearBackground(bg_dark)
 	rl.BeginMode2D(vcam)
 	rl.BeginShaderMode(r.palette_shader)
 		set_hit_flash(r, false)
 		render_ruined_ground(camera.target)
+	rl.EndShaderMode()
+
+	// Dynamic directional cast shadows fall strictly onto the stone floor beneath entities
+	render_dynamic_shadows(state, camera.target)
+
+	rl.BeginShaderMode(r.palette_shader)
+		set_hit_flash(r, false)
 		render_spires_base(state)
 		render_enemies_base(state)
 		render_projectiles_base(state)
@@ -147,14 +154,14 @@ render_menu_backdrop :: proc(r: ^Renderer, theme: Layer_Theme) {
 	rl.EndMode2D()
 	rl.EndTextureMode()
 
-	// Pass 2: Subtle chromatic ember/arcane bleed pulsing over the ruins
+	// Pass 2: Drifting ember/arcane light pools illuminating the menu courtyard
 	rl.BeginTextureMode(r.vfx_rt)
 	rl.ClearBackground({0, 0, 0, 0})
 	rl.BeginMode2D(vcam)
 	rl.BeginBlendMode(.ADDITIVE)
-		pulse := 0.24 + 0.08 * math.sin(t * 1.4)
-		draw_radial_bleed(r, backdrop_cam.target + {-190, -40}, 260.0, {185, 76, 255, 255}, pulse)
-		draw_radial_bleed(r, backdrop_cam.target + {210, 65}, 240.0, {255, 118, 28, 255}, pulse * 0.85)
+		pulse := 0.56 + 0.14 * math.sin(t * 1.4)
+		draw_radial_bleed(r, backdrop_cam.target + {-190, -40}, 280.0, {185, 76, 255, 255}, pulse)
+		draw_radial_bleed(r, backdrop_cam.target + {210, 65}, 260.0, {255, 118, 28, 255}, pulse * 0.90)
 	rl.EndBlendMode()
 	rl.EndMode2D()
 	rl.EndTextureMode()
@@ -226,8 +233,8 @@ tile_hash :: #force_inline proc(tx, ty: i32) -> u32 {
 	return h ~ (h >> 16)
 }
 
-// Procedural decaying flagstone courtyard kept strictly dark & low-contrast (TONE_0..TONE_1)
-// so enemies and player silhouettes pop cleanly against the ruins.
+// Procedural decaying flagstone courtyard built mostly of weathered stone slabs (TONE_1)
+// with dark TONE_0 mortar seams & cracks so both dynamic shadows and spell light pools read clearly.
 render_ruined_ground :: proc(center_pos: [2]f32) {
 	TILE :: 64
 	cx := i32(math.floor(center_pos.x / f32(TILE)))
@@ -239,38 +246,243 @@ render_ruined_ground :: proc(center_pos: [2]f32) {
 			wx := f32(tx * TILE)
 			wy := f32(ty * TILE)
 
-			// ~52% of tiles carry a weathered stone flagstone (leaving dark charcoal voids elsewhere)
-			if (h & 0xFF) < 132 {
-				inset := f32(4 + int((h >> 8) & 3))
+			// ~88% of tiles carry a weathered stone flagstone separated by TONE_0 mortar seams
+			if (h & 0xFF) < 224 {
+				inset := f32(3 + int((h >> 8) & 2))
 				slab_w := f32(TILE) - inset * 2.0
 				slab_h := f32(TILE) - inset * 2.0
 				rl.DrawRectangleRec({wx + inset, wy + inset, slab_w, slab_h}, TONE_1)
 
-				// Cracks cutting through weathered flagstones
+				// Subtle worn top/left bevel highlight on ~18% of slabs to catch passing light
+				if ((h >> 10) & 31) < 6 {
+					rl.DrawRectangleRec({wx + inset, wy + inset, slab_w, 2.0}, TONE_2)
+					rl.DrawRectangleRec({wx + inset, wy + inset, 2.0, slab_h * 0.6}, TONE_2)
+				}
+
+				// Cracks & broken notches cutting through weathered flagstones
 				crack_kind := (h >> 12) & 7
 				if crack_kind == 0 {
 					rl.DrawLineEx({wx + inset + 6, wy + inset}, {wx + inset + slab_w * 0.55, wy + inset + slab_h * 0.65}, 2.5, TONE_0)
 				} else if crack_kind == 1 {
 					rl.DrawLineEx({wx + inset + slab_w, wy + inset + 12}, {wx + inset + slab_w * 0.35, wy + inset + slab_h * 0.72}, 2.5, TONE_0)
 				} else if crack_kind == 2 {
-					// Broken corner notch
 					rl.DrawRectangleRec({wx + inset + slab_w - 14, wy + inset + slab_h - 12, 14, 12}, TONE_0)
 				}
 			}
 
-			// Very sparse fallen plinths (~3% of tiles) in muted stone so terrain never mimics mobs
+			// Sparse fallen stone plinths (~4% of tiles) that catch light & cast dynamic shadows
 			debris_roll := (h >> 16) & 0xFF
-			if debris_roll < 8 {
+			if debris_roll < 10 {
 				ox := wx + 14.0 + f32((h >> 24) & 15)
 				oy := wy + 14.0 + f32((h >> 28) & 15)
 				bw := f32(16 + int((h >> 4) & 7))
 				bh := f32(10 + int((h >> 7) & 7))
-				rl.DrawRectangleRec({ox + 3, oy + 4, bw, bh}, TONE_0)
-				rl.DrawRectangleRec({ox, oy, bw, bh}, TONE_1)
+				rl.DrawRectangleRec({ox, oy, bw, bh}, TONE_2)
+				rl.DrawRectangleRec({ox + 2, oy + 2, bw - 4, bh - 4}, TONE_1)
 				rl.DrawRectangleLinesEx({ox, oy, bw, bh}, 1.5, TONE_0)
 			}
 		}
 	}
+}
+
+Shadow_Light :: struct {
+	pos:      [2]f32,
+	radius:   f32,
+	strength: f32,
+}
+
+MAX_SHADOW_LIGHTS :: 28
+
+// Draw a clean tapered shadow trapezoid (CCW winding in screen space, zero overlap seam)
+draw_shadow_quad :: proc(base, tip: [2]f32, dir: [2]f32, w_base, w_tip: f32, col: rl.Color) {
+	perp := [2]f32{-dir.y, dir.x}
+	bl := rl.Vector2{base.x + perp.x * w_base, base.y + perp.y * w_base}
+	br := rl.Vector2{base.x - perp.x * w_base, base.y - perp.y * w_base}
+	tl := rl.Vector2{tip.x + perp.x * w_tip, tip.y + perp.y * w_tip}
+	tr := rl.Vector2{tip.x - perp.x * w_tip, tip.y - perp.y * w_tip}
+
+	rl.DrawTriangle(bl, tl, br, col)
+	rl.DrawTriangle(tl, tr, br, col)
+}
+
+// Draw grounded contact shadow + up to 2 directional shadows cast away from the strongest nearby lights
+draw_cast_shadow :: proc(
+	caster_pos: [2]f32,
+	caster_rad: f32,
+	height_scale: f32,
+	lights: []Shadow_Light,
+	skip_light_idx: int = -1,
+) {
+	base_y := caster_pos.y + caster_rad * 0.62
+	// Soft grounded ambient occlusion ellipse beneath the caster
+	rl.DrawEllipse(i32(caster_pos.x), i32(base_y), caster_rad * 1.18, caster_rad * 0.56, {0, 0, 0, 145})
+
+	best_idx := [2]int{-1, -1}
+	best_w := [2]f32{0.0, 0.0}
+
+	for li in 0 ..< len(lights) {
+		if li == skip_light_idx do continue
+		l := lights[li]
+		diff := caster_pos - l.pos
+		d2 := diff.x * diff.x + diff.y * diff.y
+		if d2 < 9.0 || d2 >= l.radius * l.radius do continue
+		dist := math.sqrt(d2)
+		falloff := 1.0 - (dist / l.radius)
+		w := falloff * falloff * l.strength
+		if w > best_w[0] {
+			best_w[1] = best_w[0]
+			best_idx[1] = best_idx[0]
+			best_w[0] = w
+			best_idx[0] = li
+		} else if w > best_w[1] {
+			best_w[1] = w
+			best_idx[1] = li
+		}
+	}
+
+	for slot in 0 ..< 2 {
+		li := best_idx[slot]
+		if li < 0 do continue
+		w := best_w[slot]
+		if w < 0.04 do continue
+
+		l := lights[li]
+		diff := caster_pos - l.pos
+		dist := math.sqrt(diff.x * diff.x + diff.y * diff.y)
+		if dist < 0.001 do continue
+		dir := diff / dist
+
+		prox := clamp(1.0 - dist / l.radius, f32(0.0), f32(1.0))
+		shadow_len := caster_rad * height_scale * (1.40 + 2.60 * prox)
+		base := [2]f32{caster_pos.x, base_y}
+		tip := base + dir * shadow_len
+		umbra_tip := base + dir * (shadow_len * 0.50)
+
+		alpha_outer := u8(clamp(w * 115.0, f32(34.0), f32(120.0)))
+		alpha_inner := u8(clamp(w * 155.0, f32(48.0), f32(155.0)))
+
+		draw_shadow_quad(base, tip, dir, caster_rad * 0.96, caster_rad * 0.58, {0, 0, 0, alpha_outer})
+		draw_shadow_quad(base, umbra_tip, dir, caster_rad * 0.78, caster_rad * 0.44, {0, 0, 0, alpha_inner})
+	}
+}
+
+render_dynamic_shadows :: proc(state: ^structs.Game_State, camera_target: [2]f32) {
+	lights: [MAX_SHADOW_LIGHTS]Shadow_Light
+	light_count := 0
+
+	add_light :: proc(lights: ^[MAX_SHADOW_LIGHTS]Shadow_Light, count: ^int, pos: [2]f32, radius, strength: f32) {
+		if count^ >= MAX_SHADOW_LIGHTS do return
+		lights[count^] = Shadow_Light{pos = pos, radius = radius, strength = strength}
+		count^ += 1
+	}
+
+	// Light 0: Player's personal lantern (brightens dynamically when casting melee/defensive skills)
+	player := &state.player
+	p_strength: f32 = 0.72
+	if player.melee_swing_timer > 0 || player.stab_visual_timer > 0 || player.lunge_timer > 0 || player.reflect_timer > 0 || (player.shield_timer > 0 && player.shield_hp > 0) {
+		p_strength = 1.20
+	}
+	add_light(&lights, &light_count, player.pos, 290.0, p_strength)
+
+	if player.nova_visual_timer > 0 {
+		add_light(&lights, &light_count, player.nova_visual_pos, max(player.nova_visual_radius * 2.4, 220.0), 1.55)
+	}
+
+	// Active projectiles on screen act as moving point lights
+	MAX_VIS_SQ :: 720.0 * 720.0
+	for i in 0 ..< state.projectile_count {
+		if light_count >= MAX_SHADOW_LIGHTS do break
+		p := state.projectiles[i]
+		d := p.pos - camera_target
+		if d.x * d.x + d.y * d.y > MAX_VIS_SQ do continue
+		switch p.kind {
+		case .Enemy_Fireball:
+			add_light(&lights, &light_count, p.pos, 280.0, 1.75)
+		case .Mana_Orb:
+			add_light(&lights, &light_count, p.pos, max(p.aura_radius * 2.8, 190.0), 1.25)
+		case .Bolt:
+			add_light(&lights, &light_count, p.pos, 195.0, 1.05)
+		case .Enemy_Bolt:
+			add_light(&lights, &light_count, p.pos, 180.0, 0.95)
+		case .Returning_Knife:
+			add_light(&lights, &light_count, p.pos, 145.0, 0.70)
+		}
+	}
+
+	// Elemental hazards & fireball blasts
+	for i in 0 ..< state.hazard_count {
+		if light_count >= MAX_SHADOW_LIGHTS do break
+		h := state.hazards[i]
+		d := h.pos - camera_target
+		if d.x * d.x + d.y * d.y > MAX_VIS_SQ do continue
+		if h.kind == .Fire_Blast {
+			add_light(&lights, &light_count, h.pos, max(h.radius * 3.2, 220.0), 1.85)
+		} else {
+			add_light(&lights, &light_count, h.pos, max(h.radius * 2.6, 150.0), 1.00)
+		}
+	}
+
+	// Unclaimed spires & boss/guardian auras
+	for i in 0 ..< state.spire_count {
+		if light_count >= MAX_SHADOW_LIGHTS do break
+		if state.spires[i].claimed do continue
+		d := state.spires[i].pos - camera_target
+		if d.x * d.x + d.y * d.y > 780.0 * 780.0 do continue
+		add_light(&lights, &light_count, state.spires[i].pos, 270.0, 1.35)
+	}
+	for i in 0 ..< state.enemy_count {
+		if light_count >= MAX_SHADOW_LIGHTS do break
+		if !(state.enemies[i].is_spire_guardian || state.enemies[i].kind == .Boss) do continue
+		d := state.enemies[i].pos - camera_target
+		if d.x * d.x + d.y * d.y > MAX_VIS_SQ do continue
+		add_light(&lights, &light_count, state.enemies[i].pos, 230.0, 1.15)
+	}
+
+	active_lights := lights[:light_count]
+
+	// 1. Ruined stone plinths cast dynamic shadows matching render_ruined_ground
+	TILE :: 64
+	cx := i32(math.floor(camera_target.x / f32(TILE)))
+	cy := i32(math.floor(camera_target.y / f32(TILE)))
+	for ty := cy - 7; ty <= cy + 7; ty += 1 {
+		for tx := cx - 12; tx <= cx + 12; tx += 1 {
+			h := tile_hash(tx, ty)
+			if ((h >> 16) & 0xFF) < 10 {
+				wx := f32(tx * TILE)
+				wy := f32(ty * TILE)
+				ox := wx + 14.0 + f32((h >> 24) & 15)
+				oy := wy + 14.0 + f32((h >> 28) & 15)
+				bw := f32(16 + int((h >> 4) & 7))
+				bh := f32(10 + int((h >> 7) & 7))
+				draw_cast_shadow({ox + bw * 0.5, oy + bh * 0.5}, max(bw, bh) * 0.48, 1.35, active_lights)
+			}
+		}
+	}
+
+	// 2. Tall Element Spire obelisks cast sweeping long shadows
+	for i in 0 ..< state.spire_count {
+		spire := state.spires[i]
+		d := spire.pos - camera_target
+		if d.x * d.x + d.y * d.y > 780.0 * 780.0 do continue
+		draw_cast_shadow(spire.pos, spire.radius * 1.15, 2.75, active_lights)
+	}
+
+	// 3. Visible enemies cast directional shadows away from nearby spells, fireballs & player lantern
+	for i in 0 ..< state.enemy_count {
+		e_pos := state.enemies[i].pos
+		d := e_pos - camera_target
+		if d.x * d.x + d.y * d.y > MAX_VIS_SQ do continue
+		h_scale: f32 = 1.45
+		if state.enemies[i].kind == .Boss || state.enemies[i].is_spire_guardian {
+			h_scale = 2.00
+		} else if state.enemies[i].kind == .Heavy_Brute || state.enemies[i].kind == .Elite_Vanguard {
+			h_scale = 1.70
+		}
+		draw_cast_shadow(e_pos, state.enemies[i].radius, h_scale, active_lights)
+	}
+
+	// 4. Player casts shadow away from external lights (fireballs, spires, bolts, explosions), skipping own lantern
+	draw_cast_shadow(player.pos, player.radius, 1.60, active_lights, 0)
 }
 
 render_spires_base :: proc(state: ^structs.Game_State) {
@@ -906,9 +1118,9 @@ render_projectiles_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 			dir := (vel / math.sqrt(speed_sq)) if has_dir else [2]f32{1, 0}
 
 			if specialized {
-				// Wide candle-like illumination pool + bright elemental core
-				draw_radial_bleed(r, pos, rad * 14.5 * min(power, 1.35) * flicker, col, 0.34)
-				draw_radial_bleed(r, pos, rad * 6.5 * min(power, 1.35) * flicker, col, 0.48)
+				// Wide illumination pool + bright elemental core
+				draw_radial_bleed(r, pos, rad * 18.0 * min(power, 1.35) * flicker, col, 0.52)
+				draw_radial_bleed(r, pos, rad * 8.0 * min(power, 1.35) * flicker, col, 0.58)
 				if has_dir {
 					tail := pos - dir * (18.0 + 4.0 * flicker)
 					spark := pos - dir * (10.0 + 5.0 * math.sin(t * 34.0 + f32(i)))
@@ -917,10 +1129,10 @@ render_projectiles_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 				}
 				rl.DrawCircleV({pos.x, pos.y}, rad * 1.15, col)
 			} else {
-				// Candle-like silver light brightening nearby ground (neutral at Lv.1, gently tinted as it levels up)
+				// Moving silver candlelight brightening nearby stone as the bolt flies
 				mild := max(power, 0.24)
-				draw_radial_bleed(r, pos, rad * (11.5 + 4.0 * mild) * flicker, col, 0.32 * (0.80 + 0.70 * mild))
-				draw_radial_bleed(r, pos, rad * (4.5 + 2.0 * mild) * flicker, col, 0.28 * mild)
+				draw_radial_bleed(r, pos, rad * (15.5 + 4.0 * mild) * flicker, col, 0.48 * (0.85 + 0.55 * mild))
+				draw_radial_bleed(r, pos, rad * (6.5 + 2.0 * mild) * flicker, col, 0.34)
 				if has_dir {
 					tail := pos - dir * (12.0 + 3.0 * flicker)
 					rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.05, {col.r, col.g, col.b, u8(clamp(145.0 * mild, 34.0, 145.0))})
@@ -963,8 +1175,8 @@ render_projectiles_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 			col := spec_chromatic_color(proj.spec_type) if proj.spec_type != .None else BOSS_CHROMATIC_COLOR
 			flicker := 0.86 + 0.09 * math.sin(t * 24.0 + f32(i) * 3.7) + 0.05 * math.sin(t * 39.0 + f32(i) * 1.3)
 			// Wide eerie candlelight pool + bright menacing core
-			draw_radial_bleed(r, pos, rad * 14.0 * flicker, col, 0.38)
-			draw_radial_bleed(r, pos, rad * 6.5 * flicker, col, 0.56)
+			draw_radial_bleed(r, pos, rad * 16.5 * flicker, col, 0.50)
+			draw_radial_bleed(r, pos, rad * 7.5 * flicker, col, 0.56)
 			speed_sq := vel.x * vel.x + vel.y * vel.y
 			if speed_sq > 1.0 {
 				dir := vel / math.sqrt(speed_sq)
@@ -979,9 +1191,9 @@ render_projectiles_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		case .Enemy_Fireball:
 			f_col := spec_chromatic_color(.Fire)
 			flicker := 0.86 + 0.10 * math.sin(t * 22.0 + f32(i) * 3.1) + 0.04 * math.sin(t * 41.0 + f32(i) * 1.7)
-			// Intense fiery orange-amber glow + roaring comet tail + white-hot core
-			draw_radial_bleed(r, pos, rad * 12.5 * flicker, f_col, 0.52)
-			draw_radial_bleed(r, pos, rad * 5.8 * flicker, {255, 195, 70, 255}, 0.68)
+			// Intense fiery orange-amber light pool + roaring comet tail + white-hot core
+			draw_radial_bleed(r, pos, rad * 16.5 * flicker, f_col, 0.72)
+			draw_radial_bleed(r, pos, rad * 7.5 * flicker, {255, 195, 70, 255}, 0.78)
 			speed_sq := vel.x * vel.x + vel.y * vel.y
 			if speed_sq > 1.0 {
 				dir := vel / math.sqrt(speed_sq)
@@ -1006,7 +1218,12 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 	p_rad := player.radius
 	t := state.run_timer
 
-	// Sweep arc trail & candle-like flash illuminating surrounding stone from Lv.1
+	// Warm personal lantern light illuminating the dark ruins around the player
+	lantern_flicker := 0.94 + 0.04 * math.sin(t * 7.5) + 0.02 * math.sin(t * 17.3)
+	draw_radial_bleed(r, p_pos, 230.0 * lantern_flicker, {236, 218, 190, 255}, 0.42)
+	draw_radial_bleed(r, p_pos, 95.0 * lantern_flicker, {245, 232, 210, 255}, 0.18)
+
+	// Sweep arc trail & flash illuminating surrounding stone from Lv.1
 	if player.melee_swing_timer > 0 {
 		col, specialized, power := ability_vfx_style(player, player.melee_swing_slot)
 		progress := 1.0 - (player.melee_swing_timer / structs.MELEE_SWING_VISUAL_DUR)
@@ -1025,18 +1242,18 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		}
 		bleed_center := p_pos + player.melee_swing_dir * (swing_range * 0.55)
 		if specialized {
-			draw_radial_bleed(r, bleed_center, swing_range * 1.45, col, 0.65 * fade * min(power, 1.4))
+			draw_radial_bleed(r, bleed_center, swing_range * 1.85, col, 0.78 * fade * min(power, 1.4))
 			rl.DrawCircleSector({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(125.0 * fade)})
 			rl.DrawCircleSectorLines({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(230.0 * fade)})
 		} else {
 			mild := max(power, 0.28)
-			draw_radial_bleed(r, bleed_center, swing_range * 1.15, col, 0.34 * fade * (0.78 + 0.70 * mild))
-			draw_radial_bleed(r, blade_tip, 38.0 + 14.0 * mild, col, 0.40 * fade * (0.78 + 0.70 * mild))
+			draw_radial_bleed(r, bleed_center, swing_range * 1.55, col, 0.54 * fade * (0.85 + 0.55 * mild))
+			draw_radial_bleed(r, blade_tip, 56.0 + 18.0 * mild, col, 0.58 * fade * (0.85 + 0.55 * mild))
 			rl.DrawCircleSectorLines({p_pos.x, p_pos.y}, swing_range, start_deg, end_deg, 16, {col.r, col.g, col.b, u8(clamp(160.0 * fade * mild, 40.0, 130.0))})
 		}
 	}
 
-	// Stab deep thrust glow & tip light (mild candlelight flash from Lv.1)
+	// Stab deep thrust glow & tip light (flash from Lv.1)
 	if player.stab_visual_timer > 0 {
 		col, specialized, power := ability_vfx_style(player, player.stab_slot)
 		fade := clamp(player.stab_visual_timer / structs.STAB_VISUAL_DUR, f32(0.0), f32(1.0))
@@ -1044,33 +1261,33 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		tip := p_pos + player.stab_dir * player.stab_range
 		mid := p_pos + player.stab_dir * (player.stab_range * 0.6)
 		if specialized {
-			draw_radial_bleed(r, mid, player.stab_range * 0.85, col, 0.55 * fade * min(power, 1.4))
-			draw_radial_bleed(r, tip, 54.0, col, 0.70 * fade)
+			draw_radial_bleed(r, mid, player.stab_range * 1.20, col, 0.68 * fade * min(power, 1.4))
+			draw_radial_bleed(r, tip, 78.0, col, 0.80 * fade)
 			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 7.0, {col.r, col.g, col.b, u8(190.0 * fade)})
 		} else {
 			mild := max(power, 0.28)
-			draw_radial_bleed(r, mid, player.stab_range * 0.72, col, 0.30 * fade * (0.78 + 0.70 * mild))
-			draw_radial_bleed(r, tip, 38.0 + 14.0 * mild, col, 0.42 * fade * (0.78 + 0.70 * mild))
+			draw_radial_bleed(r, mid, player.stab_range * 1.05, col, 0.48 * fade * (0.85 + 0.55 * mild))
+			draw_radial_bleed(r, tip, 58.0 + 16.0 * mild, col, 0.56 * fade * (0.85 + 0.55 * mild))
 			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 4.5, {col.r, col.g, col.b, u8(clamp(160.0 * fade * mild, 40.0, 125.0))})
 		}
 	}
 
-	// Lunge kinetic burst (mild candlelight flash from Lv.1)
+	// Lunge kinetic burst (flash from Lv.1)
 	if player.lunge_timer > 0 {
 		col, specialized, power := ability_vfx_style(player, player.lunge_slot)
 		start := p_pos + player.lunge_dir * (p_rad + 2.0)
 		tip := p_pos + player.lunge_dir * player.lunge_range
 		if specialized {
-			draw_radial_bleed(r, tip, 68.0, col, 0.65 * min(power, 1.4))
+			draw_radial_bleed(r, tip, 96.0, col, 0.78 * min(power, 1.4))
 			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 10.0, {col.r, col.g, col.b, 195})
 		} else {
 			mild := max(power, 0.28)
-			draw_radial_bleed(r, tip, 44.0 + 14.0 * mild, col, 0.38 * (0.78 + 0.70 * mild))
+			draw_radial_bleed(r, tip, 66.0 + 18.0 * mild, col, 0.54 * (0.85 + 0.55 * mild))
 			rl.DrawLineEx({start.x, start.y}, {tip.x, tip.y}, 6.0, {col.r, col.g, col.b, u8(clamp(160.0 * mild, 40.0, 125.0))})
 		}
 	}
 
-	// Mana Nova 360-degree shockwave (soft silver light ring at Lv.1, tinted silver on level-up, chromatic blast when specialized)
+	// Mana Nova 360-degree shockwave
 	if player.nova_visual_timer > 0 {
 		col, specialized, power := ability_vfx_style(player, player.nova_slot)
 		progress := 1.0 - (player.nova_visual_timer / structs.NOVA_VISUAL_DUR)
@@ -1078,13 +1295,13 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		cur_rad := player.nova_visual_radius * (0.25 + 0.75 * progress)
 
 		if specialized {
-			draw_radial_bleed(r, player.nova_visual_pos, cur_rad * 1.50, col, 0.90 * fade * min(power, 1.3))
+			draw_radial_bleed(r, player.nova_visual_pos, cur_rad * 1.80, col, 0.95 * fade * min(power, 1.3))
 			rl.DrawCircleV({player.nova_visual_pos.x, player.nova_visual_pos.y}, cur_rad, {col.r, col.g, col.b, u8(65.0 * fade)})
 			rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, cur_rad, {col.r, col.g, col.b, u8(240.0 * fade)})
 			rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, max(cur_rad - 4.0, 1.0), {255, 240, 255, u8(210.0 * fade)})
 		} else {
 			mild := max(power, 0.26)
-			draw_radial_bleed(r, player.nova_visual_pos, cur_rad * 1.28, col, 0.42 * fade * (0.78 + 0.75 * mild))
+			draw_radial_bleed(r, player.nova_visual_pos, cur_rad * 1.60, col, 0.64 * fade * (0.85 + 0.60 * mild))
 			rl.DrawCircleLinesV({player.nova_visual_pos.x, player.nova_visual_pos.y}, cur_rad, {col.r, col.g, col.b, u8(clamp(180.0 * fade * mild, 36.0, 135.0))})
 		}
 	}
