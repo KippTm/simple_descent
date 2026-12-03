@@ -26,6 +26,7 @@ MEND_BURST_VISUAL_DUR  :: 0.32
 PLAYER_IFRAME_DURATION :: 0.55
 PLAYER_BASE_MAX_MANA   :: 60.0 // Starting max mana pool
 PLAYER_MANA_REGEN      :: 2.5  // Slow passive mana recovery (MP/s)
+PLAYER_HP_REGEN        :: 1.0  // Very slow passive health recovery (HP/s)
 DASH_DURATION          :: 0.15
 DASH_SPEED             :: 760.0
 

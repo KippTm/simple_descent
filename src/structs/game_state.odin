@@ -62,6 +62,7 @@ Game_State :: struct {
 	run_timer:              f32,
 	stage:                  int,
 	wave:                   int,
+	wave_timer:             f32,
 	last_healed_wave:       int,
 	wave_kills:             int,
 	wave_enemy_total:       int,

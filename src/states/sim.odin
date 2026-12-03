@@ -346,6 +346,7 @@ spawn_wave :: proc(state: ^structs.Game_State) {
 	}
 
 	wave_total := wave_enemies_remaining(state)
+	state.wave_timer = 0
 	state.wave_kills = 0
 	state.wave_enemy_total = wave_total
 	state.kill_quota = wave_total
@@ -366,9 +367,10 @@ wave_enemies_remaining :: proc(state: ^structs.Game_State) -> int {
 }
 
 // Advance inter-wave gap timer once all wave enemies are cleared and spawn the next wave when ready.
-// Grants a slight heal once per cleared wave. Returns true on the tick a new wave is spawned.
+// Fully restores HP and refills/increases mana once per cleared wave. Returns true on the tick a new wave is spawned.
 update_wave_progression :: proc(state: ^structs.Game_State, dt: f32) -> bool {
 	if wave_enemies_remaining(state) > 0 {
+		state.wave_timer += dt
 		state.spawn_timer = 0
 		return false
 	}
@@ -376,8 +378,7 @@ update_wave_progression :: proc(state: ^structs.Game_State, dt: f32) -> bool {
 	if state.last_healed_wave < state.wave {
 		state.last_healed_wave = state.wave
 		if state.player.hp > 0 {
-			heal := structs.wave_clear_heal_amount(state.wave)
-			state.player.hp = min(state.player.max_hp, state.player.hp + heal)
+			state.player.hp = state.player.max_hp
 			state.player.max_mana += f32(structs.WAVE_CLEAR_MANA_GAIN)
 			state.player.mana = state.player.max_mana
 		}
@@ -397,6 +398,7 @@ reset_run :: proc(state: ^structs.Game_State) {
 	state.run_timer = 0
 	state.stage = 1
 	state.wave = 1
+	state.wave_timer = 0
 	state.last_healed_wave = 0
 	state.wave_kills = 0
 	state.wave_enemy_total = 0

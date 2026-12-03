@@ -447,6 +447,21 @@ render_projectiles_base :: proc(state: ^structs.Game_State) {
 			rl.DrawEllipse(i32(pos.x), i32(shadow_y), (rad + 3.6) * sh_pulse, (rad * 0.65 + 1.4) * sh_pulse, TONE_0)
 			rl.DrawCircleV({pos.x, pos.y}, rad + 1.2, TONE_0)
 			rl.DrawCircleV({pos.x, pos.y}, rad * 0.85, TONE_3)
+
+		case .Enemy_Fireball:
+			// Chunky blazing fireball silhouette with heavy ground shadow and trailing smoke wake
+			bob := math.sin(t * 18.0 + f32(i) * 2.3) * 1.8
+			shadow_y := pos.y + 11.5 + bob * 0.4
+			speed_sq := vel.x * vel.x + vel.y * vel.y
+			if speed_sq > 1.0 {
+				dir := vel / math.sqrt(speed_sq)
+				tail := pos - dir * (22.0 + bob)
+				rl.DrawLineEx({tail.x, shadow_y}, {pos.x, shadow_y}, rad * 1.15, TONE_0)
+				rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.25, TONE_0)
+			}
+			rl.DrawEllipse(i32(pos.x), i32(shadow_y), rad * 1.25, rad * 0.58, TONE_0)
+			rl.DrawCircleV({pos.x, pos.y}, rad + 2.2, TONE_0)
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.92, TONE_3)
 		}
 	}
 }
@@ -734,6 +749,15 @@ render_hazards_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 			rl.DrawCircleV({h.pos.x, h.pos.y}, h.radius * 0.65 * flicker, {col.r, col.g, col.b, u8(135.0 * fade)})
 			rl.DrawCircleV({h.pos.x, h.pos.y}, h.radius * 0.30, {255, 225, 140, u8(180.0 * fade)})
 
+		case .Fire_Blast:
+			progress := 1.0 - life_ratio
+			cur_rad := h.radius * (0.30 + 0.70 * progress)
+			draw_radial_bleed(r, h.pos, cur_rad * 1.95, col, 0.90 * fade)
+			rl.DrawCircleV({h.pos.x, h.pos.y}, cur_rad * 0.78, {col.r, col.g, col.b, u8(145.0 * fade)})
+			rl.DrawCircleV({h.pos.x, h.pos.y}, cur_rad * 0.42, {255, 232, 150, u8(215.0 * fade)})
+			rl.DrawCircleLinesV({h.pos.x, h.pos.y}, cur_rad, {255, 195, 95, u8(240.0 * fade)})
+			rl.DrawCircleLinesV({h.pos.x, h.pos.y}, cur_rad * 0.65, {255, 245, 200, u8(210.0 * fade)})
+
 		case .Water_Pool:
 			ripple := 0.88 + 0.12 * math.sin(t * 7.0 + f32(i) * 1.9)
 			draw_radial_bleed(r, h.pos, h.radius * 1.65, col, 0.48 * fade)
@@ -806,7 +830,16 @@ render_enemies_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 		if state.enemies[i].is_spire_guardian && state.enemies[i].spec_type != .None {
 			g_col := spec_chromatic_color(state.enemies[i].spec_type)
 			pulse := 0.86 + 0.14 * math.sin(t * 5.5 + f32(i))
-			draw_radial_bleed(r, pos, rad * 5.2 * pulse, g_col, 0.78)
+			if state.enemies[i].dash_timer > 0 {
+				// Blazing afterimage & surge halo during Flame Dash utility
+				d_dir := state.enemies[i].dash_dir
+				tail := pos - d_dir * (rad * 2.1)
+				draw_radial_bleed(r, pos, rad * 6.8 * pulse, g_col, 0.92)
+				rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.45, {g_col.r, g_col.g, g_col.b, 175})
+				rl.DrawCircleV({tail.x, tail.y}, rad * 0.65, {255, 215, 120, 150})
+			} else {
+				draw_radial_bleed(r, pos, rad * 5.2 * pulse, g_col, 0.78)
+			}
 			rl.DrawPoly({pos.x, pos.y}, 4, rad * 0.56, t * 45.0, g_col)
 			rl.DrawPolyLinesEx({pos.x, pos.y}, 8, rad * 1.24, 22.5, 2.5, g_col)
 			rl.DrawCircleV({pos.x, pos.y}, rad * 0.24, {255, 255, 255, 230})
@@ -927,20 +960,42 @@ render_projectiles_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 			}
 
 		case .Enemy_Bolt:
+			col := spec_chromatic_color(proj.spec_type) if proj.spec_type != .None else BOSS_CHROMATIC_COLOR
 			flicker := 0.86 + 0.09 * math.sin(t * 24.0 + f32(i) * 3.7) + 0.05 * math.sin(t * 39.0 + f32(i) * 1.3)
-			// Wide eerie crimson candlelight pool + bright menacing core
-			draw_radial_bleed(r, pos, rad * 14.0 * flicker, BOSS_CHROMATIC_COLOR, 0.38)
-			draw_radial_bleed(r, pos, rad * 6.5 * flicker, BOSS_CHROMATIC_COLOR, 0.56)
+			// Wide eerie candlelight pool + bright menacing core
+			draw_radial_bleed(r, pos, rad * 14.0 * flicker, col, 0.38)
+			draw_radial_bleed(r, pos, rad * 6.5 * flicker, col, 0.56)
 			speed_sq := vel.x * vel.x + vel.y * vel.y
 			if speed_sq > 1.0 {
 				dir := vel / math.sqrt(speed_sq)
 				tail := pos - dir * (16.0 + 5.0 * flicker)
 				spark := pos - dir * (9.0 + 5.0 * math.sin(t * 32.0 + f32(i) * 1.9))
-				rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.55, {BOSS_CHROMATIC_COLOR.r, BOSS_CHROMATIC_COLOR.g, BOSS_CHROMATIC_COLOR.b, 195})
-				rl.DrawCircleV({spark.x, spark.y}, rad * 0.52, {255, 195, 225, 185})
+				rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.55, {col.r, col.g, col.b, 195})
+				rl.DrawCircleV({spark.x, spark.y}, rad * 0.52, {255, 230, 235, 185})
 			}
-			rl.DrawCircleV({pos.x, pos.y}, rad * (1.20 + 0.12 * flicker), BOSS_CHROMATIC_COLOR)
-			rl.DrawCircleV({pos.x, pos.y}, rad * 0.58, {255, 220, 235, 255})
+			rl.DrawCircleV({pos.x, pos.y}, rad * (1.20 + 0.12 * flicker), col)
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.58, {255, 235, 240, 255})
+
+		case .Enemy_Fireball:
+			f_col := spec_chromatic_color(.Fire)
+			flicker := 0.86 + 0.10 * math.sin(t * 22.0 + f32(i) * 3.1) + 0.04 * math.sin(t * 41.0 + f32(i) * 1.7)
+			// Intense fiery orange-amber glow + roaring comet tail + white-hot core
+			draw_radial_bleed(r, pos, rad * 12.5 * flicker, f_col, 0.52)
+			draw_radial_bleed(r, pos, rad * 5.8 * flicker, {255, 195, 70, 255}, 0.68)
+			speed_sq := vel.x * vel.x + vel.y * vel.y
+			if speed_sq > 1.0 {
+				dir := vel / math.sqrt(speed_sq)
+				tail := pos - dir * (26.0 + 6.0 * flicker)
+				ember1 := pos - dir * (13.0 + 5.0 * math.sin(t * 30.0 + f32(i)))
+				ember2 := pos - dir * (21.0 + 4.0 * math.cos(t * 26.0 + f32(i) * 2.1))
+				rl.DrawLineEx({tail.x, tail.y}, {pos.x, pos.y}, rad * 1.65, {f_col.r, f_col.g, f_col.b, 205})
+				rl.DrawCircleV({ember1.x, ember1.y}, rad * 0.55, {255, 215, 110, 215})
+				rl.DrawCircleV({ember2.x, ember2.y}, rad * 0.35, {255, 140, 50, 190})
+			}
+			rl.DrawCircleLinesV({pos.x, pos.y}, rad * (1.55 + 0.20 * flicker), {255, 130, 45, 200})
+			rl.DrawCircleV({pos.x, pos.y}, rad * (1.18 + 0.12 * flicker), f_col)
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.68, {255, 210, 90, 250})
+			rl.DrawCircleV({pos.x, pos.y}, rad * 0.36, {255, 248, 220, 255})
 		}
 	}
 }
@@ -1235,11 +1290,16 @@ render_hud :: proc(state: ^structs.Game_State, theme: Layer_Theme) {
 
 	// Top-Left 4-color chrome stats strip
 	wave_mult := structs.wave_strength_multiplier(state.wave)
+	wave_secs := int(max(state.wave_timer, f32(0.0)))
+	wave_min := wave_secs / 60
+	wave_sec := wave_secs % 60
 	stats_text := fmt.ctprintf(
-		"%s  |  Wave %d (x%.2f)  |  Enemies: %d  |  Kills: %d / %d  |  FPS: %d",
+		"%s  |  Wave %d (x%.2f)  |  Time: %02d:%02d  |  Enemies: %d  |  Kills: %d / %d  |  FPS: %d",
 		theme.name,
 		state.wave,
 		wave_mult,
+		wave_min,
+		wave_sec,
 		wave_left,
 		state.wave_kills,
 		state.wave_enemy_total,
@@ -1339,7 +1399,17 @@ render_wave_gap_banner :: proc(state: ^structs.Game_State, palette: Layer_Palett
 	remaining := max(f32(structs.WAVE_GAP_DURATION) - state.spawn_timer, f32(0.0))
 	progress := clamp(state.spawn_timer / f32(structs.WAVE_GAP_DURATION), f32(0.0), f32(1.0))
 
-	box_w: i32 = 410
+	wave_secs := int(max(state.wave_timer, f32(0.0)))
+	title := fmt.ctprintf(
+		"WAVE %d CLEARED (%02d:%02d)  |  HP Full | MP Full +%.0f",
+		state.wave,
+		wave_secs / 60,
+		wave_secs % 60,
+		f32(structs.WAVE_CLEAR_MANA_GAIN),
+	)
+	subtitle := fmt.ctprintf("Next Wave (%d) in %.1fs", state.wave + 1, remaining)
+
+	box_w := max(i32(430), max(rl.MeasureText(title, 18), rl.MeasureText(subtitle, 16)) + 44)
 	box_h: i32 = 66
 	box_x := (states.screen_width() - box_w) / 2
 	box_y: i32 = 68
@@ -1347,18 +1417,8 @@ render_wave_gap_banner :: proc(state: ^structs.Game_State, palette: Layer_Palett
 	rl.DrawRectangle(box_x, box_y, box_w, box_h, c0)
 	rl.DrawRectangleLines(box_x, box_y, box_w, box_h, c2)
 
-	draw_centered_text(
-		fmt.ctprintf("WAVE %d CLEARED  (+%.0f HP | MP Full +%.0f)", state.wave, structs.wave_clear_heal_amount(state.wave), f32(structs.WAVE_CLEAR_MANA_GAIN)),
-		box_y + 10,
-		18,
-		c3,
-	)
-	draw_centered_text(
-		fmt.ctprintf("Next Wave (%d) in %.1fs", state.wave + 1, remaining),
-		box_y + 36,
-		16,
-		c2,
-	)
+	draw_centered_text(title, box_y + 10, 18, c3)
+	draw_centered_text(subtitle, box_y + 36, 16, c2)
 
 	// Countdown progress bar along the bottom edge of the banner
 	bar_x := box_x + 8

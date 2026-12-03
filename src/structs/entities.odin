@@ -175,7 +175,11 @@ Enemy :: struct {
 	is_spire_guardian:     bool,
 	spire_idx:             int, // Index into Game_State.spires (-1 if not a guardian)
 	attack_timer:          f32,
-	special_timer:         f32, // Elemental ability cooldown for specialized guardians
+	special_timer:         f32, // Primary elemental ability cooldown for specialized guardians
+	utility_timer:         f32, // Secondary utility ability cooldown for specialized guardians
+	dash_timer:            f32, // Active duration of guardian mobility utility (e.g. Fire Flame Dash)
+	dash_dir:              [2]f32,
+	dash_trail_timer:      f32,
 	status_flags:          Status_Flags,
 	burn_timer:            f32,
 	slow_timer:            f32,
@@ -187,6 +191,7 @@ Enemy :: struct {
 
 Hazard_Kind :: enum u8 {
 	Fire_Trail,
+	Fire_Blast,
 	Water_Pool,
 	Earth_Quake,
 	Wind_Gust,
@@ -220,6 +225,7 @@ Projectile_Kind :: enum u8 {
 	Returning_Knife,
 	Mana_Orb,
 	Enemy_Bolt,
+	Enemy_Fireball,
 }
 
 Projectile :: struct {
@@ -230,6 +236,8 @@ Projectile :: struct {
 	damage:         f32,
 	lifetime:       f32,
 	ability_slot:   int,
+	spec_type:      Spec_Type,
+	blast_radius:   f32,
 	// Returning knife state
 	returning:      bool,
 	out_timer:      f32,
@@ -246,6 +254,7 @@ Player :: struct {
 	vel:                    [2]f32,
 	hp:                     f32,
 	max_hp:                 f32,
+	hp_regen:               f32,
 	mana:                   f32,
 	max_mana:               f32,
 	mana_regen:             f32,

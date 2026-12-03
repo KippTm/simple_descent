@@ -46,7 +46,7 @@ update_hazards :: proc(state: ^structs.Game_State, dt: f32) {
 				if h_kind == .Water_Pool {
 					state.player.slowed_timer = max(state.player.slowed_timer, 0.85)
 				}
-				if state.player.invuln_timer <= 0 {
+				if h_dmg > 0 && state.player.invuln_timer <= 0 {
 					remaining_dmg := abilities.absorb_with_mana_shield(state, h_dmg)
 					if remaining_dmg > 0 {
 						state.player.hp = max(0, state.player.hp - remaining_dmg)

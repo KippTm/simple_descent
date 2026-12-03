@@ -512,7 +512,7 @@ test_element_spires_layer1_wave5_and_guardian_unlock :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_wave_clear_slight_heal_once_per_wave :: proc(t: ^testing.T) {
+test_wave_clear_restores_full_hp_once_per_wave :: proc(t: ^testing.T) {
 	state := new(structs.Game_State)
 	defer free(state)
 
@@ -520,38 +520,132 @@ test_wave_clear_slight_heal_once_per_wave :: proc(t: ^testing.T) {
 	state.wave = 1
 	state.last_healed_wave = 0
 	state.enemy_count = 0
-	state.player.hp = 60.0
+	state.player.hp = 35.0
 	state.player.mana = 12.0
 	start_max_mana := state.player.max_mana
 
-	// First tick with 0 wave enemies heals once by Wave 1 heal amount, increases max_mana, and refills mana
+	// First tick with 0 wave enemies restores full HP, increases max_mana, and refills mana
 	states.update_wave_progression(state, 1.0)
-	testing.expect_value(t, state.player.hp, f32(60.0) + structs.wave_clear_heal_amount(1))
+	testing.expect_value(t, state.player.hp, state.player.max_hp)
 	testing.expect_value(t, state.player.max_mana, start_max_mana + f32(structs.WAVE_CLEAR_MANA_GAIN))
 	testing.expect_value(t, state.player.mana, state.player.max_mana)
 
-	// Subsequent ticks during the same inter-wave gap must NOT heal or increase max_mana again
+	// Subsequent ticks during the same inter-wave gap must NOT re-heal or increase max_mana again
+	state.player.hp = 60.0
 	state.player.mana = 20.0
 	states.update_wave_progression(state, 1.0)
-	testing.expect_value(t, state.player.hp, f32(60.0) + structs.wave_clear_heal_amount(1))
+	testing.expect_value(t, state.player.hp, f32(60.0))
 	testing.expect_value(t, state.player.max_mana, start_max_mana + f32(structs.WAVE_CLEAR_MANA_GAIN))
 	testing.expect_value(t, state.player.mana, f32(20.0))
-
-	// Clearing later waves heals more due to wave_heal_multiplier
-	testing.expect(t, structs.wave_clear_heal_amount(5) > structs.wave_clear_heal_amount(1), "Expected wave heal to scale up with wave number")
 
 	states.update_wave_progression(state, structs.WAVE_GAP_DURATION) // spawns Wave 2
 	testing.expect_value(t, state.wave, 2)
 	state.enemy_count = 0
-	state.player.hp = 50.0
-	states.update_wave_progression(state, 0.5)
-	testing.expect_value(t, state.player.hp, f32(50.0) + structs.wave_clear_heal_amount(2))
-
-	// Clamps cleanly at max_hp
-	state.wave = 5
-	state.player.hp = state.player.max_hp - 4.0
+	state.player.hp = 12.0
 	states.update_wave_progression(state, 0.5)
 	testing.expect_value(t, state.player.hp, state.player.max_hp)
+}
+
+@(test)
+test_passive_hp_regen_and_wave_timer :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	entities.init_player(&state.player)
+	testing.expect(t, state.player.hp_regen > 0 && state.player.hp_regen <= 2.0, "Expected slow passive HP regen rate")
+
+	// Passive HP regen slowly ticks HP up and clamps cleanly at max_hp
+	state.player.hp = 50.0
+	entities.regenerate_player_hp(&state.player, 5.0)
+	testing.expect(
+		t,
+		math.abs(state.player.hp - (50.0 + state.player.hp_regen * 5.0)) < 0.01,
+		"Expected passive HP regen over 5s",
+	)
+	entities.regenerate_player_hp(&state.player, 500.0)
+	testing.expect_value(t, state.player.hp, state.player.max_hp)
+
+	// Dead player (0 HP) must NOT regenerate back to life
+	state.player.hp = 0.0
+	entities.regenerate_player_hp(&state.player, 10.0)
+	testing.expect_value(t, state.player.hp, f32(0.0))
+
+	// Wave timer increments during active wave, pauses during gap, and resets on next wave spawn
+	states.reset_run(state)
+	testing.expect_value(t, state.wave_timer, f32(0.0))
+	testing.expect(t, state.enemy_count > 0, "Expected Wave 1 enemies")
+
+	states.update_wave_progression(state, 1.25)
+	states.update_wave_progression(state, 0.75)
+	testing.expect(t, math.abs(state.wave_timer - 2.0) < 0.01, "Expected wave timer to track active wave time")
+
+	// Clear wave -> timer pauses during inter-wave gap
+	state.enemy_count = 0
+	states.update_wave_progression(state, 1.5)
+	testing.expect(t, math.abs(state.wave_timer - 2.0) < 0.01, "Expected wave timer to pause once wave is cleared")
+
+	// Next wave spawns -> wave timer resets to 0
+	spawned := states.update_wave_progression(state, structs.WAVE_GAP_DURATION)
+	testing.expect_value(t, spawned, true)
+	testing.expect_value(t, state.wave, 2)
+	testing.expect_value(t, state.wave_timer, f32(0.0))
+}
+
+@(test)
+test_fire_spire_guardian_exploding_fireball_and_flame_dash :: proc(t: ^testing.T) {
+	state := new(structs.Game_State)
+	defer free(state)
+
+	state.wave = 5
+	entities.init_player(&state.player, {.Reflect, .Mana_Bolt, .Dash})
+	state.player.pos = {0, 0}
+
+	idx := entities.spawn_spire_guardian(state, {220, 0}, .Fire, 0)
+	testing.expect_value(t, idx, 0)
+
+	// Ability 1: Exploding Fireball fires when special_timer reaches 0
+	state.enemies[0].special_timer = 0.01
+	state.enemies[0].utility_timer = 10.0
+	entities.grid_rebuild(state)
+	entities.update_enemies(state, 0.05)
+
+	testing.expect_value(t, state.projectile_count, 1)
+	testing.expect_value(t, state.projectiles[0].kind, structs.Projectile_Kind.Enemy_Fireball)
+	testing.expect_value(t, state.projectiles[0].spec_type, structs.Spec_Type.Fire)
+	testing.expect(t, state.projectiles[0].blast_radius > 40.0, "Expected fireball to have substantial blast radius")
+
+	// Step fireball until it reaches and detonates near player -> damages player & spawns Fire_Blast + Fire_Trail
+	dt: f32 = 1.0 / 60.0
+	for _ in 0 ..< 120 {
+		if state.projectile_count == 0 do break
+		entities.grid_rebuild(state)
+		entities.update_projectiles(state, dt)
+	}
+	testing.expect_value(t, state.projectile_count, 0)
+	testing.expect(t, state.player.hp < state.player.max_hp, "Expected exploding fireball to damage player")
+	has_blast := false
+	has_trail := false
+	for h in 0 ..< state.hazard_count {
+		if state.hazards[h].kind == .Fire_Blast && state.hazards[h].is_hostile do has_blast = true
+		if state.hazards[h].kind == .Fire_Trail && state.hazards[h].is_hostile do has_trail = true
+	}
+	testing.expect(t, has_blast, "Expected fireball detonation to spawn Fire_Blast VFX hazard")
+	testing.expect(t, has_trail, "Expected fireball detonation to leave burning Fire_Trail zone")
+
+	// Ability 2 (Utility): Flame Dash activates when utility_timer reaches 0 and leaves fire trails
+	state.hazard_count = 0
+	state.enemies[0].pos = {220, 0}
+	state.enemies[0].special_timer = 10.0
+	state.enemies[0].utility_timer = 0.01
+	entities.grid_rebuild(state)
+	entities.update_enemies(state, 0.05)
+
+	testing.expect(t, state.enemies[0].dash_timer > 0, "Expected Fire Guardian to trigger Flame Dash utility")
+	dash_speed := linalg.length(state.enemies[0].vel)
+	testing.expect(t, dash_speed > state.enemies[0].speed * 2.0, "Expected Flame Dash to burst faster than normal speed")
+	testing.expect(t, state.hazard_count > 0, "Expected Flame Dash to leave hostile Fire_Trail patches")
+	testing.expect_value(t, state.hazards[0].kind, structs.Hazard_Kind.Fire_Trail)
+	testing.expect_value(t, state.hazards[0].is_hostile, true)
 }
 
 @(test)

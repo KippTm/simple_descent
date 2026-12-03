@@ -19,6 +19,7 @@ spawn_enemy_projectile :: proc(
 	state: ^structs.Game_State,
 	pos, dir: [2]f32,
 	speed, radius, damage, lifetime: f32,
+	spec_type: structs.Spec_Type = .None,
 ) {
 	if state.projectile_count >= structs.MAX_PROJECTILES do return
 
@@ -33,8 +34,50 @@ spawn_enemy_projectile :: proc(
 		damage         = damage,
 		lifetime       = lifetime,
 		ability_slot   = -1,
+		spec_type      = spec_type,
 		last_hit_enemy = -1,
 	}
+}
+
+spawn_enemy_fireball :: proc(
+	state: ^structs.Game_State,
+	pos, dir: [2]f32,
+	speed, radius, blast_radius, damage, lifetime: f32,
+) {
+	if state.projectile_count >= structs.MAX_PROJECTILES do return
+
+	idx := state.projectile_count
+	state.projectile_count += 1
+
+	state.projectiles[idx] = structs.Projectile {
+		kind           = .Enemy_Fireball,
+		pos            = pos,
+		vel            = dir * speed,
+		radius         = radius,
+		damage         = damage,
+		lifetime       = lifetime,
+		ability_slot   = -1,
+		spec_type      = .Fire,
+		blast_radius   = blast_radius,
+		last_hit_enemy = -1,
+	}
+}
+
+detonate_enemy_fireball :: proc(state: ^structs.Game_State, pos: [2]f32, blast_radius, damage: f32) {
+	// Immediate AoE blast damage to the player if caught inside blast_radius
+	diff := state.player.pos - pos
+	hit_rad := blast_radius + state.player.radius
+	if linalg.length2(diff) <= hit_rad * hit_rad && state.player.invuln_timer <= 0 {
+		remaining_dmg := abilities.absorb_with_mana_shield(state, damage)
+		if remaining_dmg > 0 {
+			state.player.hp = max(0, state.player.hp - remaining_dmg)
+		}
+		state.player.invuln_timer = structs.PLAYER_IFRAME_DURATION
+	}
+
+	// Short-lived expanding fiery blast VFX ring + lingering burning ground scorch zone
+	abilities.spawn_ground_hazard(state, .Fire_Blast, pos, blast_radius, 0.0, 0.34, 1.0, -1, .Fire, true)
+	abilities.spawn_ground_hazard(state, .Fire_Trail, pos, blast_radius * 0.72, damage * 0.42, 3.2, 0.55, -1, .Fire, true)
 }
 
 remove_projectile :: #force_inline proc(state: ^structs.Game_State, idx: int) {
@@ -76,6 +119,14 @@ update_projectiles :: proc(state: ^structs.Game_State, dt: f32) {
 		state.projectiles[i].lifetime -= dt
 
 		if state.projectiles[i].lifetime <= 0 {
+			if kind == .Enemy_Fireball {
+				detonate_enemy_fireball(
+					state,
+					state.projectiles[i].pos,
+					state.projectiles[i].blast_radius,
+					state.projectiles[i].damage,
+				)
+			}
 			remove_projectile(state, i)
 			continue
 		}
@@ -174,6 +225,18 @@ update_projectiles :: proc(state: ^structs.Game_State, dt: f32) {
 						state.player.hp = max(0, state.player.hp - remaining_dmg)
 					}
 					state.player.invuln_timer = structs.PLAYER_IFRAME_DURATION
+					remove_projectile(state, i)
+				}
+			}
+
+		case .Enemy_Fireball:
+			diff := p_pos - state.player.pos
+			min_dist := p_rad + state.player.radius
+			if linalg.length2(diff) <= min_dist * min_dist {
+				if state.player.reflect_timer > 0 {
+					abilities.on_player_reflect_projectile(state, i)
+				} else {
+					detonate_enemy_fireball(state, p_pos, state.projectiles[i].blast_radius, state.projectiles[i].damage)
 					remove_projectile(state, i)
 				}
 			}

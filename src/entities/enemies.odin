@@ -10,9 +10,14 @@ import "../structs"
 // Enemy Pool Management & Simulation
 // -----------------------------------------------------------------------------
 
-ENEMY_SPREAD_STEP :: 0.24 // Radians between bolts when an enemy fires multiple projectiles
-ENEMY_BOLT_RADIUS :: 5.0
-ENEMY_BOLT_LIFE   :: 2.4
+ENEMY_SPREAD_STEP       :: 0.24 // Radians between bolts when an enemy fires multiple projectiles
+ENEMY_BOLT_RADIUS       :: 5.0
+ENEMY_BOLT_LIFE         :: 2.4
+FIREBALL_SPEED          :: 235.0
+FIREBALL_RADIUS         :: 10.5
+FIREBALL_BLAST_RADIUS   :: 68.0
+FIRE_GUARDIAN_DASH_DUR  :: 0.36
+FIRE_GUARDIAN_DASH_MULT :: 2.45
 
 spawn_enemy :: proc(state: ^structs.Game_State, pos: [2]f32, kind: structs.Enemy_Kind) {
 	if state.enemy_count >= structs.MAX_ENEMIES do return
@@ -101,6 +106,10 @@ spawn_spire_guardian :: proc(
 		spire_idx             = spire_idx,
 		attack_timer          = 1.2,
 		special_timer         = 1.1,
+		utility_timer         = 2.8,
+		dash_timer            = 0.0,
+		dash_dir              = {0, 0},
+		dash_trail_timer      = 0.0,
 		status_flags          = {},
 		last_hit_ability_slot = -1,
 	}
@@ -211,27 +220,35 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 
 		// Specialized Spire Guardian elemental attacks
 		if in_aggro_range && state.enemies[i].is_spire_guardian && state.enemies[i].spec_type != .None {
+			g_spec := state.enemies[i].spec_type
+			g_dmg := state.enemies[i].damage
+
+			// Primary elemental attack (special_timer)
 			state.enemies[i].special_timer -= dt
 			if state.enemies[i].special_timer <= 0 && dist_sq > 0.001 {
-				g_spec := state.enemies[i].spec_type
-				g_dmg := state.enemies[i].damage
 				base_angle := math.atan2(dir_to_player.y, dir_to_player.x)
 				switch g_spec {
 				case .Fire:
-					state.enemies[i].special_timer = 1.65
-					abilities.spawn_ground_hazard(state, .Fire_Trail, e_pos, 38.0, g_dmg * 0.45, 3.0, 0.55, -1, .Fire, true)
-					for p in 0 ..< 2 {
-						angle := base_angle + (f32(p) - 0.5) * 0.22
-						shot_dir := [2]f32{math.cos(angle), math.sin(angle)}
-						spawn_enemy_projectile(state, e_pos + shot_dir * 22.0, shot_dir, 265.0, ENEMY_BOLT_RADIUS + 1.0, g_dmg * 0.75, ENEMY_BOLT_LIFE)
-					}
+					// Ability 1 (Ranged): Exploding Fireball that blasts on impact or at target range
+					state.enemies[i].special_timer = 2.25
+					flight_time := clamp(dist / f32(FIREBALL_SPEED), f32(0.35), f32(1.80))
+					spawn_enemy_fireball(
+						state,
+						e_pos + dir_to_player * (state.enemies[i].radius + 6.0),
+						dir_to_player,
+						FIREBALL_SPEED,
+						FIREBALL_RADIUS,
+						FIREBALL_BLAST_RADIUS,
+						g_dmg * 0.90,
+						flight_time,
+					)
 				case .Water:
 					state.enemies[i].special_timer = 2.15
 					abilities.spawn_ground_hazard(state, .Water_Pool, e_pos + dir_to_player * 56.0, 48.0, g_dmg * 0.35, 3.4, 0.60, -1, .Water, true)
 					for p in -1 ..= 1 {
 						angle := base_angle + f32(p) * 0.26
 						shot_dir := [2]f32{math.cos(angle), math.sin(angle)}
-						spawn_enemy_projectile(state, e_pos + shot_dir * 22.0, shot_dir, 240.0, ENEMY_BOLT_RADIUS + 1.0, g_dmg * 0.65, ENEMY_BOLT_LIFE)
+						spawn_enemy_projectile(state, e_pos + shot_dir * 22.0, shot_dir, 240.0, ENEMY_BOLT_RADIUS + 1.0, g_dmg * 0.65, ENEMY_BOLT_LIFE, .Water)
 					}
 				case .Earth:
 					state.enemies[i].special_timer = 2.35
@@ -242,11 +259,49 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 					for p in -1 ..= 1 {
 						angle := base_angle + f32(p) * 0.20
 						shot_dir := [2]f32{math.cos(angle), math.sin(angle)}
-						spawn_enemy_projectile(state, e_pos + shot_dir * 22.0, shot_dir, 310.0, ENEMY_BOLT_RADIUS, g_dmg * 0.60, ENEMY_BOLT_LIFE)
+						spawn_enemy_projectile(state, e_pos + shot_dir * 22.0, shot_dir, 310.0, ENEMY_BOLT_RADIUS, g_dmg * 0.60, ENEMY_BOLT_LIFE, .Wind)
 					}
 				case .None, .Blood, .Ice, .Storm:
 					state.enemies[i].special_timer = 2.0
 				}
+			}
+
+			// Ability 2 (Layer 1 Utility): Fire Guardian Flame Dash repositions swiftly and leaves a fire trail
+			if g_spec == .Fire && state.enemies[i].dash_timer <= 0 {
+				state.enemies[i].utility_timer -= dt
+				if state.enemies[i].utility_timer <= 0 && dist_sq > 0.001 {
+					state.enemies[i].utility_timer = 4.20
+					base_angle := math.atan2(dir_to_player.y, dir_to_player.x)
+					side: f32 = 1.0 if rand.float32() < 0.5 else -1.0
+					flank_offset: f32 = (0.65 if dist <= 140.0 else 0.22) * side
+					dash_angle := base_angle + flank_offset
+					state.enemies[i].dash_dir = {math.cos(dash_angle), math.sin(dash_angle)}
+					state.enemies[i].dash_timer = FIRE_GUARDIAN_DASH_DUR
+					state.enemies[i].dash_trail_timer = 0.0
+				}
+			}
+		}
+
+		// Tick active Flame Dash utility (burst movement + trailing fire patches)
+		is_dashing := false
+		if state.enemies[i].dash_timer > 0 {
+			is_dashing = true
+			state.enemies[i].dash_timer = max(0, state.enemies[i].dash_timer - dt)
+			state.enemies[i].dash_trail_timer -= dt
+			if state.enemies[i].dash_trail_timer <= 0 {
+				state.enemies[i].dash_trail_timer = 0.09
+				abilities.spawn_ground_hazard(
+					state,
+					.Fire_Trail,
+					e_pos,
+					28.0,
+					state.enemies[i].damage * 0.35,
+					2.6,
+					0.50,
+					-1,
+					.Fire,
+					true,
+				)
 			}
 		}
 
@@ -299,7 +354,7 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 			}
 		}
 
-		vel := (steer + separation * 1.65) * state.enemies[i].speed * speed_mult
+		vel := (state.enemies[i].dash_dir * f32(FIRE_GUARDIAN_DASH_MULT) if is_dashing else (steer + separation * 1.65)) * state.enemies[i].speed * speed_mult
 		new_pos := e_pos + vel * dt
 
 		// Player contact damage & collision response
