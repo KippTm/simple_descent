@@ -1,6 +1,7 @@
 package descent
 
 import rl "vendor:raylib"
+import "dev"
 import "render"
 import "states"
 import "structs"
@@ -39,8 +40,11 @@ main :: proc() {
 			zoom   = cam_zoom,
 		}
 
-		states.update_state_machine(state, dt, camera)
-		render.render_game(&renderer, state, camera)
+		if !dev.pre_update(state) {
+			states.update_state_machine(state, dt, camera)
+		}
+		dev.post_update(state)
+		render.render_game(&renderer, state, camera, dev.render_overlay)
 
 		// Reset temporary allocator at the end of every frame
 		free_all(context.temp_allocator)

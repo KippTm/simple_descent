@@ -10,6 +10,7 @@ Built from scratch in **Odin** using **`vendor:raylib`** with a focus on low-lev
 - [Technical & Gameplay Specification](docs/spec.md)
 - [Ability Specializations Reference](docs/specializations.md)
 - [Art Direction & Rendering Pipeline](docs/art.md)
+- [Developer Mode & Command-Line Overlay](docs/dev_mode.md)
 
 ## Tech Stack & Architecture
 
@@ -36,6 +37,10 @@ odin run src -out:descent
 # Build an optimized release binary
 odin build src -out:descent -o:speed
 ./descent
+
+# Run or build with Developer Mode enabled (F1 / ` console overlay)
+odin run src -out:descent -define:DEV_MODE=true
+odin build src -out:descent -define:DEV_MODE=true
 ```
 
 ## Controls

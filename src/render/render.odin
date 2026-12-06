@@ -11,15 +11,17 @@ import "../structs"
 // Multi-Pass Rendering: 4-Color Decaying World + Chromatic Specializations
 // -----------------------------------------------------------------------------
 
-render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2D) {
+Overlay_Proc :: #type proc(state: ^structs.Game_State)
+
+render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2D, overlay: Overlay_Proc = nil) {
 	theme := active_layer_theme(state)
 	set_layer_palette(r, theme.palette)
 
 	switch state.current_state {
 	case .Menu:
-		render_menu_scene(r, state, theme)
+		render_menu_scene(r, state, theme, overlay)
 	case .Runs:
-		render_runs_scene(r, state, theme)
+		render_runs_scene(r, state, theme, overlay)
 	case .Settings:
 		if state.settings_return_state == .Paused {
 			render_gameplay_passes(r, state, camera, theme)
@@ -30,12 +32,15 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 			render_offscreen_enemy_indicators(state, camera, theme.palette)
 			render_hud(state, theme)
 			render_settings(state, theme.palette)
+			if overlay != nil {
+				overlay(state)
+			}
 			rl.EndDrawing()
 		} else {
-			render_settings_scene(r, state, theme)
+			render_settings_scene(r, state, theme, overlay)
 		}
 	case .Loadout_Select:
-		render_loadout_scene(r, state, theme)
+		render_loadout_scene(r, state, theme, overlay)
 	case .Playing:
 		render_gameplay_passes(r, state, camera, theme)
 		rl.BeginDrawing()
@@ -44,6 +49,9 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 		render_world_health_bars(state, camera, theme.palette)
 		render_offscreen_enemy_indicators(state, camera, theme.palette)
 		render_hud(state, theme)
+		if overlay != nil {
+			overlay(state)
+		}
 		rl.EndDrawing()
 	case .Paused:
 		render_gameplay_passes(r, state, camera, theme)
@@ -54,6 +62,9 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 		render_offscreen_enemy_indicators(state, camera, theme.palette)
 		render_hud(state, theme)
 		render_pause(state, theme.palette)
+		if overlay != nil {
+			overlay(state)
+		}
 		rl.EndDrawing()
 	case .Upgrade_Select:
 		render_gameplay_passes(r, state, camera, theme)
@@ -64,6 +75,9 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 		render_offscreen_enemy_indicators(state, camera, theme.palette)
 		render_hud(state, theme)
 		render_upgrade_select(state, theme.palette)
+		if overlay != nil {
+			overlay(state)
+		}
 		rl.EndDrawing()
 	case .Spire_Select:
 		render_gameplay_passes(r, state, camera, theme)
@@ -72,6 +86,9 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 		render_world_health_bars(state, camera, theme.palette)
 		render_hud(state, theme)
 		render_spire_select(state, theme.palette)
+		if overlay != nil {
+			overlay(state)
+		}
 		rl.EndDrawing()
 	}
 }
@@ -167,34 +184,43 @@ render_menu_backdrop :: proc(r: ^Renderer, theme: Layer_Theme) {
 	rl.EndTextureMode()
 }
 
-render_menu_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme) {
+render_menu_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme, overlay: Overlay_Proc = nil) {
 	render_menu_backdrop(r, theme)
 
 	rl.BeginDrawing()
 	composite_to_screen(r, theme)
 	render_menu(state, theme.palette)
+	if overlay != nil {
+		overlay(state)
+	}
 	rl.EndDrawing()
 }
 
-render_settings_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme) {
+render_settings_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme, overlay: Overlay_Proc = nil) {
 	render_menu_backdrop(r, theme)
 
 	rl.BeginDrawing()
 	composite_to_screen(r, theme)
 	render_settings(state, theme.palette)
+	if overlay != nil {
+		overlay(state)
+	}
 	rl.EndDrawing()
 }
 
-render_runs_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme) {
+render_runs_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme, overlay: Overlay_Proc = nil) {
 	render_menu_backdrop(r, theme)
 
 	rl.BeginDrawing()
 	composite_to_screen(r, theme)
 	render_runs(state, theme.palette)
+	if overlay != nil {
+		overlay(state)
+	}
 	rl.EndDrawing()
 }
 
-render_loadout_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme) {
+render_loadout_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme, overlay: Overlay_Proc = nil) {
 	backdrop_cam := rl.Camera2D {
 		target = {0, 0},
 		offset = {f32(states.screen_width()) * 0.5, f32(states.screen_height()) * 0.5},
@@ -220,6 +246,9 @@ render_loadout_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: La
 	composite_to_screen(r, theme)
 	rl.DrawRectangle(0, 0, states.screen_width(), states.screen_height(), palette_color(theme.palette, 0, 155))
 	render_loadout_select(state, theme.palette)
+	if overlay != nil {
+		overlay(state)
+	}
 	rl.EndDrawing()
 }
 
