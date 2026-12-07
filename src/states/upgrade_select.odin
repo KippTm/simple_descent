@@ -26,11 +26,11 @@ get_ability_focus_options :: proc(id: structs.Ability_Id) -> ([4]structs.Upgrade
 	return options, count
 }
 
-upgrade_option_rect :: proc(idx, count: int) -> rl.Rectangle {
+upgrade_option_rect :: proc(idx, count: int, scale: f32 = 1.0) -> rl.Rectangle {
 	total_w := i32(count * UPGRADE_CARD_W + (count - 1) * UPGRADE_CARD_GAP)
-	start_x := (screen_width() - total_w) / 2
+	start_x := (ui_width(scale) - total_w) / 2
 	x := start_x + i32(idx * (UPGRADE_CARD_W + UPGRADE_CARD_GAP))
-	return rl.Rectangle{f32(x), f32(ui_offset_y() + UPGRADE_CARD_Y), f32(UPGRADE_CARD_W), f32(UPGRADE_CARD_H)}
+	return rl.Rectangle{f32(x), f32(ui_offset_y(scale) + UPGRADE_CARD_Y), f32(UPGRADE_CARD_W), f32(UPGRADE_CARD_H)}
 }
 
 check_pending_upgrade_focus :: proc(state: ^structs.Game_State) -> bool {
@@ -111,10 +111,11 @@ update_upgrade_select :: proc(state: ^structs.Game_State) {
 		return
 	}
 
-	// Mouse hover & click support
-	mouse_pos := rl.GetMousePosition()
+	// Mouse hover & click support (in logical UI coordinates)
+	scale := upgrade_ui_scale(state)
+	mouse_pos := ui_mouse_pos(scale)
 	for i in 0 ..< count {
-		rect := upgrade_option_rect(i, count)
+		rect := upgrade_option_rect(i, count, scale)
 		if rl.CheckCollisionPointRec(mouse_pos, rect) {
 			state.upgrade_select_cursor = i
 			if rl.IsMouseButtonPressed(.LEFT) {

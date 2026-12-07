@@ -7,6 +7,23 @@ package structs
 WINDOW_WIDTH  :: 1280
 WINDOW_HEIGHT :: 720
 
+UI_SCALE_MIN     :: 50
+UI_SCALE_MAX     :: 150
+UI_SCALE_STEP    :: 10
+UI_SCALE_DEFAULT :: 100
+
+Settings :: struct {
+	fullscreen:       bool,
+	ui_scale_percent: int,
+}
+
+default_settings :: proc() -> Settings {
+	return Settings{
+		fullscreen       = false,
+		ui_scale_percent = UI_SCALE_DEFAULT,
+	}
+}
+
 MAX_ENEMIES            :: 16384
 MAX_PROJECTILES        :: 4096
 MAX_HAZARDS            :: 512

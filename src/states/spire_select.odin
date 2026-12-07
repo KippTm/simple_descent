@@ -14,11 +14,11 @@ SPIRE_CARD_H   :: 148
 SPIRE_CARD_GAP :: 22
 SPIRE_CARD_Y   :: 300
 
-spire_ability_card_rect :: proc(idx, count: int) -> rl.Rectangle {
+spire_ability_card_rect :: proc(idx, count: int, scale: f32 = 1.0) -> rl.Rectangle {
 	total_w := i32(count * SPIRE_CARD_W + (count - 1) * SPIRE_CARD_GAP)
-	start_x := (screen_width() - total_w) / 2
+	start_x := (ui_width(scale) - total_w) / 2
 	x := start_x + i32(idx * (SPIRE_CARD_W + SPIRE_CARD_GAP))
-	return rl.Rectangle{f32(x), f32(ui_offset_y() + SPIRE_CARD_Y), f32(SPIRE_CARD_W), f32(SPIRE_CARD_H)}
+	return rl.Rectangle{f32(x), f32(ui_offset_y(scale) + SPIRE_CARD_Y), f32(SPIRE_CARD_W), f32(SPIRE_CARD_H)}
 }
 
 // Find the closest unlocked, unclaimed Element Spire within interaction range of the player.
@@ -115,9 +115,10 @@ update_spire_select :: proc(state: ^structs.Game_State) {
 		return
 	}
 
-	mouse_pos := rl.GetMousePosition()
+	scale := spire_ui_scale(state)
+	mouse_pos := ui_mouse_pos(scale)
 	for i in 0 ..< count {
-		rect := spire_ability_card_rect(i, count)
+		rect := spire_ability_card_rect(i, count, scale)
 		if rl.CheckCollisionPointRec(mouse_pos, rect) {
 			state.spire_select_cursor = i
 			if rl.IsMouseButtonPressed(.LEFT) {

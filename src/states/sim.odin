@@ -12,8 +12,12 @@ import "../structs"
 // -----------------------------------------------------------------------------
 
 init_game :: proc(state: ^structs.Game_State) {
+	state.settings = structs.default_settings()
 	if rl.IsWindowReady() {
 		load_runs_from_file(state)
+		if load_settings_from_file(state) {
+			apply_fullscreen_setting(state.settings.fullscreen)
+		}
 	}
 	clear_loadout(state)
 	reset_run(state)

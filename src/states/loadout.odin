@@ -59,25 +59,25 @@ loadout_cursor_col_row :: proc(cursor: int) -> (int, int) {
 	return 0, 0
 }
 
-loadout_col_x :: proc(col: int) -> i32 {
+loadout_col_x :: proc(col: int, scale: f32 = 1.0) -> i32 {
 	total_w := LOADOUT_COLS * LOADOUT_COL_W + (LOADOUT_COLS - 1) * LOADOUT_COL_GAP
-	start_x := (screen_width() - i32(total_w)) / 2
+	start_x := (ui_width(scale) - i32(total_w)) / 2
 	return start_x + i32(col * (LOADOUT_COL_W + LOADOUT_COL_GAP))
 }
 
-loadout_col_header_rect :: proc(col: int) -> rl.Rectangle {
-	return rl.Rectangle{f32(loadout_col_x(col)), f32(ui_offset_y() + LOADOUT_HEADER_Y), f32(LOADOUT_COL_W), f32(LOADOUT_HEADER_H)}
+loadout_col_header_rect :: proc(col: int, scale: f32 = 1.0) -> rl.Rectangle {
+	return rl.Rectangle{f32(loadout_col_x(col, scale)), f32(ui_offset_y(scale) + LOADOUT_HEADER_Y), f32(LOADOUT_COL_W), f32(LOADOUT_HEADER_H)}
 }
 
-loadout_card_rect_for_col_row :: proc(col, row: int) -> rl.Rectangle {
-	x := loadout_col_x(col)
-	y := ui_offset_y() + LOADOUT_LIST_Y + i32(row * (LOADOUT_CARD_H + LOADOUT_CARD_GAP))
+loadout_card_rect_for_col_row :: proc(col, row: int, scale: f32 = 1.0) -> rl.Rectangle {
+	x := loadout_col_x(col, scale)
+	y := ui_offset_y(scale) + LOADOUT_LIST_Y + i32(row * (LOADOUT_CARD_H + LOADOUT_CARD_GAP))
 	return rl.Rectangle{f32(x), f32(y), f32(LOADOUT_COL_W), f32(LOADOUT_CARD_H)}
 }
 
-loadout_start_btn_rect :: proc() -> rl.Rectangle {
-	x := (screen_width() - LOADOUT_START_BTN_W) / 2
-	return rl.Rectangle{f32(x), f32(ui_offset_y() + LOADOUT_START_BTN_Y), f32(LOADOUT_START_BTN_W), f32(LOADOUT_START_BTN_H)}
+loadout_start_btn_rect :: proc(scale: f32 = 1.0) -> rl.Rectangle {
+	x := (ui_width(scale) - LOADOUT_START_BTN_W) / 2
+	return rl.Rectangle{f32(x), f32(ui_offset_y(scale) + LOADOUT_START_BTN_Y), f32(LOADOUT_START_BTN_W), f32(LOADOUT_START_BTN_H)}
 }
 
 toggle_loadout_ability :: proc(state: ^structs.Game_State, id: structs.Ability_Id) {
@@ -165,13 +165,14 @@ update_loadout_select :: proc(state: ^structs.Game_State) {
 		}
 	}
 
-	// Mouse hover & click support across all 3 columns
-	mouse_pos := rl.GetMousePosition()
+	// Mouse hover & click support across all 3 columns (in logical UI coordinates)
+	scale := loadout_ui_scale(state)
+	mouse_pos := ui_mouse_pos(scale)
 	mouse_hit := false
 	for c in 0 ..< LOADOUT_COLS {
 		items, count := loadout_col_items(c)
 		for r in 0 ..< count {
-			rect := loadout_card_rect_for_col_row(c, r)
+			rect := loadout_card_rect_for_col_row(c, r, scale)
 			if rl.CheckCollisionPointRec(mouse_pos, rect) {
 				state.loadout_cursor = items[r]
 				if rl.IsMouseButtonPressed(.LEFT) {
@@ -184,7 +185,7 @@ update_loadout_select :: proc(state: ^structs.Game_State) {
 		if mouse_hit do break
 	}
 
-	start_rect := loadout_start_btn_rect()
+	start_rect := loadout_start_btn_rect(scale)
 	if state.selected_loadout_count == structs.STARTING_ABILITY_COUNT &&
 	   rl.CheckCollisionPointRec(mouse_pos, start_rect) &&
 	   rl.IsMouseButtonPressed(.LEFT) {

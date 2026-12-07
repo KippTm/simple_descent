@@ -26,6 +26,7 @@ vgcore.*
 
 # Save files
 runs.save
+settings.save
 
 # Editor & OS files
 .vscode/

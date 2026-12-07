@@ -125,9 +125,9 @@ record_and_save_current_run :: proc(state: ^structs.Game_State, path: string = R
 	return placed
 }
 
-runs_back_btn_rect :: proc() -> rl.Rectangle {
-	x := (screen_width() - RUNS_BACK_BTN_W) / 2
-	return rl.Rectangle{f32(x), f32(ui_offset_y() + RUNS_BACK_BTN_Y), f32(RUNS_BACK_BTN_W), f32(RUNS_BACK_BTN_H)}
+runs_back_btn_rect :: proc(scale: f32 = 1.0) -> rl.Rectangle {
+	x := (ui_width(scale) - RUNS_BACK_BTN_W) / 2
+	return rl.Rectangle{f32(x), f32(ui_offset_y(scale) + RUNS_BACK_BTN_Y), f32(RUNS_BACK_BTN_W), f32(RUNS_BACK_BTN_H)}
 }
 
 update_runs :: proc(state: ^structs.Game_State) {
@@ -136,7 +136,8 @@ update_runs :: proc(state: ^structs.Game_State) {
 		return
 	}
 
-	if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(rl.GetMousePosition(), runs_back_btn_rect()) {
+	scale := runs_ui_scale(state)
+	if rl.IsMouseButtonPressed(.LEFT) && rl.CheckCollisionPointRec(ui_mouse_pos(scale), runs_back_btn_rect(scale)) {
 		change_state(state, .Menu)
 	}
 }

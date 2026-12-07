@@ -17,7 +17,7 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 	theme := active_layer_theme(state)
 	set_layer_palette(r, theme.palette)
 
-	switch state.current_state {
+	switch state.current_state{
 	case .Menu:
 		render_menu_scene(r, state, theme, overlay)
 	case .Runs:
@@ -1415,16 +1415,21 @@ render_player_vfx :: proc(r: ^Renderer, state: ^structs.Game_State) {
 // -----------------------------------------------------------------------------
 
 render_world_spire_prompts :: proc(state: ^structs.Game_State, camera: rl.Camera2D, palette: Layer_Palette) {
+	scale := states.hud_ui_scale(state)
+	rl.BeginMode2D(states.ui_camera(scale))
+	defer rl.EndMode2D()
+
 	c0 := palette_color(palette, 0, 220)
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
-	w := f32(states.screen_width())
-	h := f32(states.screen_height())
+	w := f32(states.screen_width()) / scale
+	h := f32(states.screen_height()) / scale
 
 	for i in 0 ..< state.spire_count {
 		spire := state.spires[i]
-		sp := rl.GetWorldToScreen2D({spire.pos.x, spire.pos.y - spire.radius * 3.5}, camera)
+		sp_raw := rl.GetWorldToScreen2D({spire.pos.x, spire.pos.y - spire.radius * 3.5}, camera)
+		sp := rl.Vector2{sp_raw.x / scale, sp_raw.y / scale}
 		if sp.x < -120 || sp.x > w + 120 || sp.y < -60 || sp.y > h + 60 {
 			continue
 		}
@@ -1459,13 +1464,17 @@ render_world_spire_prompts :: proc(state: ^structs.Game_State, camera: rl.Camera
 }
 
 render_world_health_bars :: proc(state: ^structs.Game_State, camera: rl.Camera2D, palette: Layer_Palette) {
+	scale := states.hud_ui_scale(state)
+	rl.BeginMode2D(states.ui_camera(scale))
+	defer rl.EndMode2D()
+
 	c0 := palette_color(palette, 0, 225)
 	c1 := palette_color(palette, 1, 245)
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
-	w := f32(states.screen_width())
-	h := f32(states.screen_height())
+	w := f32(states.screen_width()) / scale
+	h := f32(states.screen_height()) / scale
 
 	// Enemy health bars (shown when damaged, or always for Elite/Boss/Guardian so crowds stay uncluttered)
 	for i in 0 ..< state.enemy_count {
@@ -1480,7 +1489,8 @@ render_world_health_bars :: proc(state: ^structs.Game_State, camera: rl.Camera2D
 
 		pos := state.enemies[i].pos
 		rad := state.enemies[i].radius
-		sp := rl.GetWorldToScreen2D({pos.x, pos.y - rad - (14.0 if (kind == .Boss || is_guardian) else 10.0)}, camera)
+		sp_raw := rl.GetWorldToScreen2D({pos.x, pos.y - rad - (14.0 if (kind == .Boss || is_guardian) else 10.0)}, camera)
+		sp := rl.Vector2{sp_raw.x / scale, sp_raw.y / scale}
 		if sp.x < -50 || sp.x > w + 50 || sp.y < -30 || sp.y > h + 30 {
 			continue
 		}
@@ -1512,7 +1522,8 @@ render_world_health_bars :: proc(state: ^structs.Game_State, camera: rl.Camera2D
 	}
 
 	// Crisp world-space HP bar above player
-	p_sp := rl.GetWorldToScreen2D({state.player.pos.x, state.player.pos.y - state.player.radius - 13.0}, camera)
+	p_sp_raw := rl.GetWorldToScreen2D({state.player.pos.x, state.player.pos.y - state.player.radius - 13.0}, camera)
+	p_sp := rl.Vector2{p_sp_raw.x / scale, p_sp_raw.y / scale}
 	p_bar_w: f32 = 36.0
 	p_bar_h: f32 = 5.0
 	p_bar_x := p_sp.x - p_bar_w * 0.5
@@ -1526,6 +1537,10 @@ render_world_health_bars :: proc(state: ^structs.Game_State, camera: rl.Camera2D
 }
 
 render_hud :: proc(state: ^structs.Game_State, theme: Layer_Theme) {
+	scale := states.hud_ui_scale(state)
+	rl.BeginMode2D(states.ui_camera(scale))
+	defer rl.EndMode2D()
+
 	p := theme.palette
 	c0 := palette_color(p, 0, 225)
 	c1 := palette_color(p, 1, 255)
@@ -1629,14 +1644,15 @@ render_hud :: proc(state: ^structs.Game_State, theme: Layer_Theme) {
 
 	// Inter-wave gap countdown banner when the current wave's enemies have been cleared
 	if wave_left == 0 {
-		render_wave_gap_banner(state, p)
+		render_wave_gap_banner(state, p, scale)
 	}
 
 	// Bottom Skill Bar Menu (4-color chrome, specialized & magical skills break into chromatic hues)
-	render_skill_bar(&state.player, p)
+	render_skill_bar(&state.player, p, scale)
 }
 
-render_wave_gap_banner :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
+render_wave_gap_banner :: proc(state: ^structs.Game_State, palette: Layer_Palette, scale: f32) {
+	ui_w := states.ui_width(scale)
 	c0 := palette_color(palette, 0, 232)
 	c1 := palette_color(palette, 1, 255)
 	c2 := palette_color(palette, 2, 255)
@@ -1657,14 +1673,14 @@ render_wave_gap_banner :: proc(state: ^structs.Game_State, palette: Layer_Palett
 
 	box_w := max(i32(430), max(rl.MeasureText(title, 18), rl.MeasureText(subtitle, 16)) + 44)
 	box_h: i32 = 66
-	box_x := (states.screen_width() - box_w) / 2
+	box_x := (ui_w - box_w) / 2
 	box_y: i32 = 68
 
 	rl.DrawRectangle(box_x, box_y, box_w, box_h, c0)
 	rl.DrawRectangleLines(box_x, box_y, box_w, box_h, c2)
 
-	draw_centered_text(title, box_y + 10, 18, c3)
-	draw_centered_text(subtitle, box_y + 36, 16, c2)
+	draw_centered_text(title, box_y + 10, 18, c3, ui_w)
+	draw_centered_text(subtitle, box_y + 36, 16, c2, ui_w)
 
 	// Countdown progress bar along the bottom edge of the banner
 	bar_x := box_x + 8
@@ -1679,6 +1695,10 @@ render_wave_gap_banner :: proc(state: ^structs.Game_State, palette: Layer_Palett
 render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl.Camera2D, palette: Layer_Palette) {
 	if state.enemy_count == 0 do return
 
+	scale := states.hud_ui_scale(state)
+	rl.BeginMode2D(states.ui_camera(scale))
+	defer rl.EndMode2D()
+
 	Indicator_Entry :: struct {
 		idx:     int,
 		dist_sq: f32,
@@ -1688,12 +1708,14 @@ render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl
 	nearest: [MAX_NEAREST]Indicator_Entry
 	nearest_count := 0
 
-	w := f32(states.screen_width())
-	h := f32(states.screen_height())
+	raw_w := f32(states.screen_width())
+	raw_h := f32(states.screen_height())
+	ui_w := raw_w / scale
+	ui_h := raw_h / scale
 
-	draw_indicator :: proc(state: ^structs.Game_State, idx: int, sp: rl.Vector2, w, h: f32, palette: Layer_Palette) {
+	draw_indicator :: proc(state: ^structs.Game_State, idx: int, sp_ui: rl.Vector2, w, h: f32, palette: Layer_Palette) {
 		center := [2]f32{w * 0.5, h * 0.5}
-		delta := [2]f32{sp.x - center.x, sp.y - center.y}
+		delta := [2]f32{sp_ui.x - center.x, sp_ui.y - center.y}
 		dist_sq := delta.x * delta.x + delta.y * delta.y
 		if dist_sq < 0.001 do return
 
@@ -1701,7 +1723,7 @@ render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl
 		dir := delta / dist
 		perp := [2]f32{-dir.y, dir.x}
 
-		margin: f32 = 30.0
+		margin := min(f32(30.0), min(w, h) * 0.15)
 		half_x := w * 0.5 - margin
 		half_y := h * 0.5 - margin
 
@@ -1752,12 +1774,12 @@ render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl
 		pos := state.enemies[i].pos
 		rad := state.enemies[i].radius
 		sp := rl.GetWorldToScreen2D({pos.x, pos.y}, camera)
-		if sp.x >= -rad && sp.x <= w + rad && sp.y >= -rad && sp.y <= h + rad {
+		if sp.x >= -rad && sp.x <= raw_w + rad && sp.y >= -rad && sp.y <= raw_h + rad {
 			continue
 		}
 
 		if state.enemies[i].kind == .Boss || state.enemies[i].is_spire_guardian {
-			draw_indicator(state, i, sp, w, h, palette)
+			draw_indicator(state, i, {sp.x / scale, sp.y / scale}, ui_w, ui_h, palette)
 			continue
 		}
 
@@ -1784,7 +1806,7 @@ render_offscreen_enemy_indicators :: proc(state: ^structs.Game_State, camera: rl
 		idx := nearest[i].idx
 		pos := state.enemies[idx].pos
 		sp := rl.GetWorldToScreen2D({pos.x, pos.y}, camera)
-		draw_indicator(state, idx, sp, w, h, palette)
+		draw_indicator(state, idx, {sp.x / scale, sp.y / scale}, ui_w, ui_h, palette)
 	}
 }
 
@@ -1903,7 +1925,7 @@ draw_ability_icon :: proc(id: structs.Ability_Id, cx, cy: i32, accent, bone: rl.
 	}
 }
 
-render_skill_bar :: proc(player: ^structs.Player, palette: Layer_Palette) {
+render_skill_bar :: proc(player: ^structs.Player, palette: Layer_Palette, scale: f32) {
 	count := player.ability_count
 	if count <= 0 do return
 
@@ -1915,8 +1937,8 @@ render_skill_bar :: proc(player: ^structs.Player, palette: Layer_Palette) {
 	slot_size: i32 = 64
 	slot_gap: i32 = 14
 	total_w := i32(count) * slot_size + i32(count - 1) * slot_gap
-	start_x := (states.screen_width() - total_w) / 2
-	bar_y: i32 = states.screen_height() - slot_size - 22
+	start_x := (states.ui_width(scale) - total_w) / 2
+	bar_y: i32 = states.ui_height(scale) - slot_size - 22
 
 	// 4-color chrome backing panel behind all skill slots
 	panel_pad: i32 = 10
@@ -2070,17 +2092,21 @@ upgrade_focus_desc :: proc(id: structs.Ability_Id, f: structs.Upgrade_Focus) -> 
 }
 
 render_upgrade_select :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
-	sw := states.screen_width()
-	sh := states.screen_height()
-	y_off := states.ui_offset_y()
-
 	c0 := palette_color(palette, 0, 215)
 	c1 := palette_color(palette, 1, 245)
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
-	// Dark charcoal veil over paused combat
-	rl.DrawRectangle(0, 0, sw, sh, c0)
+	// Dark charcoal veil over paused combat (raw window pixels so edges never show seams)
+	rl.DrawRectangle(0, 0, states.screen_width(), states.screen_height(), c0)
+
+	scale := states.upgrade_ui_scale(state)
+	ui_w := states.ui_width(scale)
+	ui_h := states.ui_height(scale)
+	y_off := states.ui_offset_y(scale)
+
+	rl.BeginMode2D(states.ui_camera(scale))
+	defer rl.EndMode2D()
 
 	slot := state.upgrade_select_slot
 	if slot < 0 || slot >= state.player.ability_count do return
@@ -2095,18 +2121,20 @@ render_upgrade_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 		y_off + 160,
 		36,
 		accent,
+		ui_w,
 	)
 	draw_centered_text(
 		"Choose what future level-ups will improve:",
 		y_off + 212,
 		20,
 		c2,
+		ui_w,
 	)
 
 	options, count := states.get_ability_focus_options(ability.id)
 	for i in 0 ..< count {
 		f := options[i]
-		rect := states.upgrade_option_rect(i, count)
+		rect := states.upgrade_option_rect(i, count, scale)
 		is_cursor := state.upgrade_select_cursor == i
 		is_current := ability.upgrade_focus == f
 
@@ -2124,66 +2152,76 @@ render_upgrade_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 
 	draw_centered_text(
 		"A/D or Arrows = Select | 1-4 / ENTER / Click = Confirm",
-		sh - 56,
+		ui_h - 56,
 		18,
 		c2,
+		ui_w,
 	)
 }
 
-draw_centered_text :: proc(text: cstring, y: i32, font_size: i32, color: rl.Color) {
+draw_centered_text :: proc(text: cstring, y: i32, font_size: i32, color: rl.Color, container_w: i32) {
 	w := rl.MeasureText(text, font_size)
-	rl.DrawText(text, (states.screen_width() - w) / 2, y, font_size, color)
+	rl.DrawText(text, (container_w - w) / 2, y, font_size, color)
 }
 
 render_menu :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
-	sw := states.screen_width()
-	sh := states.screen_height()
-	y_off := states.ui_offset_y()
-
 	c0 := palette_color(palette, 0, 140)
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
-	rl.DrawRectangle(0, 0, sw, sh, c0)
+	rl.DrawRectangle(0, 0, states.screen_width(), states.screen_height(), c0)
 
-	draw_centered_text("PROJECT DESCENT", y_off + 180, 56, c3)
-	draw_centered_text("Action Roguelike Prototype", y_off + 250, 22, c2)
+	scale := states.menu_ui_scale(state)
+	ui_w := states.ui_width(scale)
+	ui_h := states.ui_height(scale)
+	y_off := states.ui_offset_y(scale)
+
+	rl.BeginMode2D(states.ui_camera(scale))
+	defer rl.EndMode2D()
+
+	draw_centered_text("PROJECT DESCENT", y_off + 180, 56, c3, ui_w)
+	draw_centered_text("Action Roguelike Prototype", y_off + 250, 22, c2, ui_w)
 
 	options := [4]cstring{"START RUN", "BEST RUNS", "SETTINGS", "QUIT"}
 	for i in 0 ..< len(options) {
 		selected := state.menu_selection == i
 		label := fmt.ctprintf("> %s <", options[i]) if selected else options[i]
 		color := c3 if selected else c2
-		draw_centered_text(label, y_off + 324 + i32(i) * 46, 28, color)
+		draw_centered_text(label, y_off + 324 + i32(i) * 46, 28, color, ui_w)
 	}
 
 	draw_centered_text(
 		"W/S or Arrow Keys = Select | ENTER / SPACE = Confirm | F11 = Fullscreen",
-		sh - 48,
+		ui_h - 48,
 		18,
 		c2,
+		ui_w,
 	)
 }
 
 render_runs :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
-	sw := states.screen_width()
-	sh := states.screen_height()
-	y_off := states.ui_offset_y()
-
 	c0 := palette_color(palette, 0, 205)
 	c1 := palette_color(palette, 1, 245)
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
-	rl.DrawRectangle(0, 0, sw, sh, c0)
+	rl.DrawRectangle(0, 0, states.screen_width(), states.screen_height(), c0)
 
-	draw_centered_text("BEST RUNS", y_off + 120, 48, c3)
-	draw_centered_text("Top 3 Deepest Efforts", y_off + 176, 18, c2)
+	scale := states.runs_ui_scale(state)
+	ui_w := states.ui_width(scale)
+	ui_h := states.ui_height(scale)
+	y_off := states.ui_offset_y(scale)
+
+	rl.BeginMode2D(states.ui_camera(scale))
+	defer rl.EndMode2D()
+
+	draw_centered_text("BEST RUNS", y_off + 120, 48, c3, ui_w)
+	draw_centered_text("Top 3 Deepest Efforts", y_off + 176, 18, c2, ui_w)
 
 	row_w: i32 = 480
 	row_h: i32 = 82
 	row_gap: i32 = 16
-	row_x := (sw - row_w) / 2
+	row_x := (ui_w - row_w) / 2
 	start_y := y_off + 225
 
 	for i in 0 ..< structs.MAX_TOP_RUNS {
@@ -2218,7 +2256,7 @@ render_runs :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
 		}
 	}
 
-	back_rect := states.runs_back_btn_rect()
+	back_rect := states.runs_back_btn_rect(scale)
 	rl.DrawRectangleRec(back_rect, c1)
 	rl.DrawRectangleLinesEx(back_rect, 2.0, c3)
 	back_label: cstring = "> BACK <"
@@ -2233,28 +2271,33 @@ render_runs :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
 
 	draw_centered_text(
 		"ENTER / SPACE / ESC / Click = Back to Menu",
-		sh - 48,
+		ui_h - 48,
 		18,
 		c2,
+		ui_w,
 	)
 }
 
 render_settings :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
-	sw := states.screen_width()
-	sh := states.screen_height()
-	y_off := states.ui_offset_y()
-
 	c0 := palette_color(palette, 0, 205)
 	c1 := palette_color(palette, 1, 245)
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
-	rl.DrawRectangle(0, 0, sw, sh, c0)
+	rl.DrawRectangle(0, 0, states.screen_width(), states.screen_height(), c0)
 
-	draw_centered_text("SETTINGS", y_off + 190, 48, c3)
+	scale := states.settings_ui_scale(state)
+	ui_w := states.ui_width(scale)
+	ui_h := states.ui_height(scale)
+	y_off := states.ui_offset_y(scale)
+
+	rl.BeginMode2D(states.ui_camera(scale))
+	defer rl.EndMode2D()
+
+	draw_centered_text("SETTINGS", y_off + 190, 48, c3, ui_w)
 
 	// Row 0: Fullscreen Yes/No
-	fs_rect := states.settings_row_rect(0)
+	fs_rect := states.settings_row_rect(0, scale)
 	fs_sel := state.settings_selection == 0
 	rl.DrawRectangleRec(fs_rect, c1 if fs_sel else palette_color(palette, 0, 240))
 	rl.DrawRectangleLinesEx(fs_rect, 2.5 if fs_sel else 1.5, c3 if fs_sel else c2)
@@ -2263,13 +2306,45 @@ render_settings :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
 	fs_ry := i32(fs_rect.y)
 	rl.DrawText("FULLSCREEN", fs_rx + 22, fs_ry + 15, 24, c3 if fs_sel else c2)
 
-	val_str: cstring = "< YES >" if state.fullscreen else "< NO >"
+	val_str: cstring = "< YES >" if state.settings.fullscreen else "< NO >"
 	val_w := rl.MeasureText(val_str, 24)
-	rl.DrawText(val_str, fs_rx + i32(fs_rect.width) - val_w - 22, fs_ry + 15, 24, c3 if (fs_sel || state.fullscreen) else c2)
+	rl.DrawText(val_str, fs_rx + i32(fs_rect.width) - val_w - 22, fs_ry + 15, 24, c3 if (fs_sel || state.settings.fullscreen) else c2)
 
-	// Row 1: Back
-	back_rect := states.settings_row_rect(1)
-	back_sel := state.settings_selection == 1
+	// Row 1: UI Scale (50% - 150%, 10% increments)
+	scale_rect := states.settings_row_rect(1, scale)
+	scale_sel := state.settings_selection == 1
+	rl.DrawRectangleRec(scale_rect, c1 if scale_sel else palette_color(palette, 0, 240))
+	rl.DrawRectangleLinesEx(scale_rect, 2.5 if scale_sel else 1.5, c3 if scale_sel else c2)
+
+	scale_rx := i32(scale_rect.x)
+	scale_ry := i32(scale_rect.y)
+	rl.DrawText("UI SCALE", scale_rx + 22, scale_ry + 15, 24, c3 if scale_sel else c2)
+
+	scale_pct := states.ui_scale_percent(state)
+	dec_rect := states.settings_scale_dec_rect(scale)
+	inc_rect := states.settings_scale_inc_rect(scale)
+	can_dec := scale_pct > structs.UI_SCALE_MIN
+	can_inc := scale_pct < structs.UI_SCALE_MAX
+
+	rl.DrawRectangleRec(dec_rect, palette_color(palette, 0, 220))
+	rl.DrawRectangleLinesEx(dec_rect, 1.5, (c3 if scale_sel else c2) if can_dec else c1)
+	dec_w := rl.MeasureText("<", 24)
+	rl.DrawText("<", i32(dec_rect.x) + (i32(dec_rect.width) - dec_w) / 2, i32(dec_rect.y) + 7, 24, (c3 if scale_sel else c2) if can_dec else c1)
+
+	rl.DrawRectangleRec(inc_rect, palette_color(palette, 0, 220))
+	rl.DrawRectangleLinesEx(inc_rect, 1.5, (c3 if scale_sel else c2) if can_inc else c1)
+	inc_w := rl.MeasureText(">", 24)
+	rl.DrawText(">", i32(inc_rect.x) + (i32(inc_rect.width) - inc_w) / 2, i32(inc_rect.y) + 7, 24, (c3 if scale_sel else c2) if can_inc else c1)
+
+	pct_str := fmt.ctprintf("%d%%", scale_pct)
+	pct_w := rl.MeasureText(pct_str, 24)
+	mid_left := dec_rect.x + dec_rect.width
+	mid_w := inc_rect.x - mid_left
+	rl.DrawText(pct_str, i32(mid_left) + (i32(mid_w) - pct_w) / 2, scale_ry + 15, 24, c3 if scale_sel else c2)
+
+	// Row 2: Back
+	back_rect := states.settings_row_rect(2, scale)
+	back_sel := state.settings_selection == 2
 	rl.DrawRectangleRec(back_rect, c1 if back_sel else palette_color(palette, 0, 240))
 	rl.DrawRectangleLinesEx(back_rect, 2.5 if back_sel else 1.5, c3 if back_sel else c2)
 
@@ -2284,29 +2359,35 @@ render_settings :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
 	)
 
 	draw_centered_text(
-		"W/S = Select | A/D / ENTER / Click = Toggle | ESC = Back",
-		sh - 48,
+		"TAB / W/S = Select | A/D = Adjust | ENTER / Click = Activate | ESC = Back",
+		ui_h - 48,
 		18,
 		c2,
+		ui_w,
 	)
 }
 
 render_loadout_select :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
-	sw := states.screen_width()
-	sh := states.screen_height()
-	y_off := states.ui_offset_y()
+	scale := states.loadout_ui_scale(state)
+	ui_w := states.ui_width(scale)
+	ui_h := states.ui_height(scale)
+	y_off := states.ui_offset_y(scale)
+
+	rl.BeginMode2D(states.ui_camera(scale))
+	defer rl.EndMode2D()
 
 	c0 := palette_color(palette, 0, 240)
 	c1 := palette_color(palette, 1, 245)
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
-	draw_centered_text("CHOOSE YOUR STARTING 3 ABILITIES", y_off + 22, 32, c3)
+	draw_centered_text("CHOOSE YOUR STARTING 3 ABILITIES", y_off + 22, 32, c3, ui_w)
 	draw_centered_text(
 		fmt.ctprintf("Selected: %d / %d  (All abilities start unspecialized)", state.selected_loadout_count, structs.STARTING_ABILITY_COUNT),
 		y_off + 58,
 		16,
 		c2,
+		ui_w,
 	)
 
 	// Top 3 Loadout Preview Slots
@@ -2314,7 +2395,7 @@ render_loadout_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 	slot_h: i32 = 64
 	slot_gap: i32 = 24
 	slots_total_w := i32(structs.STARTING_ABILITY_COUNT) * slot_w + i32(structs.STARTING_ABILITY_COUNT - 1) * slot_gap
-	slots_start_x := (sw - slots_total_w) / 2
+	slots_start_x := (ui_w - slots_total_w) / 2
 	slots_y: i32 = y_off + 90
 
 	for i in 0 ..< structs.STARTING_ABILITY_COUNT {
@@ -2339,7 +2420,7 @@ render_loadout_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 	for col in 0 ..< states.LOADOUT_COLS {
 		cat := states.LOADOUT_COL_CATEGORIES[col]
 		cat_col := category_ui_accent(cat, palette)
-		header := states.loadout_col_header_rect(col)
+		header := states.loadout_col_header_rect(col, scale)
 		hx := i32(header.x)
 		hy := i32(header.y)
 		hw := i32(header.width)
@@ -2358,7 +2439,7 @@ render_loadout_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 			idx := items[row]
 			id := abilities.SELECTABLE_ABILITIES[idx]
 			def := abilities.ABILITY_DEFS[id]
-			rect := states.loadout_card_rect_for_col_row(col, row)
+			rect := states.loadout_card_rect_for_col_row(col, row, scale)
 			is_cursor := state.loadout_cursor == idx
 
 			selected_slot := -1
@@ -2398,7 +2479,7 @@ render_loadout_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 
 	// Start Run Button
 	ready := state.selected_loadout_count == structs.STARTING_ABILITY_COUNT
-	btn := states.loadout_start_btn_rect()
+	btn := states.loadout_start_btn_rect(scale)
 	btn_bg := c2 if ready else c0
 	btn_border := c3 if ready else c1
 	btn_text_col := c0 if ready else c2
@@ -2417,49 +2498,51 @@ render_loadout_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 
 	draw_centered_text(
 		"WASD / Arrows = Move | SPACE / Click = Toggle | BACKSPACE = Remove | ENTER = Start | ESC = Back",
-		sh - 36,
+		ui_h - 36,
 		16,
 		c2,
+		ui_w,
 	)
 }
 
 render_pause :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
-	sw := states.screen_width()
-	sh := states.screen_height()
-	y_off := states.ui_offset_y()
-
 	c0 := palette_color(palette, 0, 200)
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
 	// Dark charcoal veil over paused world
-	rl.DrawRectangle(0, 0, sw, sh, c0)
+	rl.DrawRectangle(0, 0, states.screen_width(), states.screen_height(), c0)
 
-	draw_centered_text("PAUSED", y_off + 190, 48, c3)
+	scale := states.menu_ui_scale(state)
+	ui_w := states.ui_width(scale)
+	ui_h := states.ui_height(scale)
+	y_off := states.ui_offset_y(scale)
+
+	rl.BeginMode2D(states.ui_camera(scale))
+	defer rl.EndMode2D()
+
+	draw_centered_text("PAUSED", y_off + 190, 48, c3, ui_w)
 
 	options := [4]cstring{"RESUME", "SETTINGS", "RESTART RUN", "MAIN MENU"}
 	for i in 0 ..< len(options) {
 		selected := state.pause_selection == i
 		label := fmt.ctprintf("> %s <", options[i]) if selected else options[i]
 		color := c3 if selected else c2
-		draw_centered_text(label, y_off + 296 + i32(i) * 44, 26, color)
+		draw_centered_text(label, y_off + 296 + i32(i) * 44, 26, color, ui_w)
 	}
 
 	draw_centered_text(
 		"W/S or Arrow Keys = Select | ENTER / SPACE = Confirm | ESC / P = Resume",
-		sh - 48,
+		ui_h - 48,
 		18,
 		c2,
+		ui_w,
 	)
 }
 
 render_spire_select :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
 	s_idx := state.active_spire_idx
 	if s_idx < 0 || s_idx >= state.spire_count do return
-
-	sw := states.screen_width()
-	sh := states.screen_height()
-	y_off := states.ui_offset_y()
 
 	spire := state.spires[s_idx]
 	elem := spire.element
@@ -2471,17 +2554,25 @@ render_spire_select :: proc(state: ^structs.Game_State, palette: Layer_Palette) 
 	c2 := palette_color(palette, 2, 255)
 	c3 := palette_color(palette, 3, 255)
 
-	rl.DrawRectangle(0, 0, sw, sh, c0)
+	rl.DrawRectangle(0, 0, states.screen_width(), states.screen_height(), c0)
 
-	draw_centered_text(fmt.ctprintf("%s ELEMENT SPIRE", elem_label), y_off + 140, 40, elem_col)
-	draw_centered_text(spec_summary(elem), y_off + 192, 18, c3)
-	draw_centered_text("Choose an eligible ability to infuse:", y_off + 232, 18, c2)
+	scale := states.spire_ui_scale(state)
+	ui_w := states.ui_width(scale)
+	ui_h := states.ui_height(scale)
+	y_off := states.ui_offset_y(scale)
+
+	rl.BeginMode2D(states.ui_camera(scale))
+	defer rl.EndMode2D()
+
+	draw_centered_text(fmt.ctprintf("%s ELEMENT SPIRE", elem_label), y_off + 140, 40, elem_col, ui_w)
+	draw_centered_text(spec_summary(elem), y_off + 192, 18, c3, ui_w)
+	draw_centered_text("Choose an eligible ability to infuse:", y_off + 232, 18, c2, ui_w)
 
 	count := state.player.ability_count
 	for i in 0 ..< count {
 		ab := state.player.abilities[i]
 		def := abilities.ABILITY_DEFS[ab.id]
-		rect := states.spire_ability_card_rect(i, count)
+		rect := states.spire_ability_card_rect(i, count, scale)
 		is_cursor := state.spire_select_cursor == i
 		eligible := abilities.can_accept_specialization(ab.id, elem)
 		can_afford := eligible && (ab.spec_type == .None || ab.level > 1)
@@ -2524,8 +2615,9 @@ render_spire_select :: proc(state: ^structs.Game_State, palette: Layer_Palette) 
 
 	draw_centered_text(
 		"A/D or Arrows = Select | 1-3 / ENTER / Click = Infuse | ESC = Leave Spire",
-		sh - 56,
+		ui_h - 56,
 		18,
 		c2,
+		ui_w,
 	)
 }

@@ -30,7 +30,7 @@ Game_State :: struct {
 	pause_selection:        int,
 	settings_selection:     int,
 	settings_return_state:  State_Kind,
-	fullscreen:             bool,
+	settings:               Settings,
 	selected_loadout:       [STARTING_ABILITY_COUNT]Ability_Id,
 	selected_loadout_count: int,
 	loadout_cursor:         int,
