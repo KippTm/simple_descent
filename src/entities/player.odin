@@ -73,6 +73,9 @@ update_player :: proc(state: ^structs.Game_State, dt: f32, camera: rl.Camera2D) 
 	if state.player.lunge_timer > 0 {
 		state.player.lunge_timer = max(0, state.player.lunge_timer - dt)
 	}
+	if state.player.lunge_visual_timer > 0 {
+		state.player.lunge_visual_timer = max(0, state.player.lunge_visual_timer - dt)
+	}
 	if state.player.nova_visual_timer > 0 {
 		state.player.nova_visual_timer = max(0, state.player.nova_visual_timer - dt)
 	}
@@ -139,6 +142,7 @@ update_player :: proc(state: ^structs.Game_State, dt: f32, camera: rl.Camera2D) 
 	abilities.update_player_elemental_buffs(state, dt, dash_just_ended)
 
 	if state.player.lunge_timer > 0 {
+		state.player.lunge_visual_pos = state.player.pos
 		abilities.update_lunge_hitbox(state, dt)
 	}
 

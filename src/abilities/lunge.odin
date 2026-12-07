@@ -40,6 +40,8 @@ cast_lunge :: proc(state: ^structs.Game_State, slot: int, aim_dir, move_input: [
 	state.player.lunge_dir = dir
 	state.player.lunge_speed = f32(LUNGE_SPEED) * range_mult
 	state.player.lunge_timer = LUNGE_DURATION
+	state.player.lunge_visual_timer = structs.LUNGE_VISUAL_DUR
+	state.player.lunge_visual_pos = state.player.pos
 	state.player.lunge_damage = f32(LUNGE_BASE_DAMAGE) * dmg_mult
 	state.player.lunge_range = f32(LUNGE_HITBOX_RANGE) * range_mult
 	state.player.lunge_slot = slot

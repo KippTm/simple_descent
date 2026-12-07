@@ -37,6 +37,7 @@ cast_sweep :: proc(state: ^structs.Game_State, slot: int, aim_dir, move_input: [
 	half_angle := min(f32(structs.MELEE_HALF_ANGLE) * arc_mult, f32(math.PI) * 0.9)
 	cos_threshold := math.cos(half_angle)
 
+	state.player.melee_swing_pos = state.player.pos
 	state.player.melee_swing_dir = aim_dir
 	state.player.melee_swing_timer = structs.MELEE_SWING_VISUAL_DUR
 	state.player.melee_swing_range = range

@@ -214,3 +214,21 @@ draw_radial_bleed :: proc(r: ^Renderer, pos: [2]f32, radius: f32, color: rl.Colo
 	dst := rl.Rectangle{pos.x - radius, pos.y - radius, radius * 2.0, radius * 2.0}
 	rl.DrawTexturePro(r.glow_tex, src, dst, {0, 0}, 0, tint)
 }
+
+// Draw a rotated, elongated soft glow plume into vfx_rt (great for flame tongues, water caustics & wind streaks)
+draw_soft_plume :: proc(
+	r: ^Renderer,
+	center: [2]f32,
+	length, width: f32,
+	angle_deg: f32,
+	color: rl.Color,
+	intensity: f32,
+) {
+	if length <= 0 || width <= 0 || intensity <= 0 do return
+	a := u8(clamp(intensity * 255.0, f32(0.0), f32(255.0)))
+	tint := rl.Color{color.r, color.g, color.b, a}
+	src := rl.Rectangle{0, 0, f32(r.glow_tex.width), f32(r.glow_tex.height)}
+	dst := rl.Rectangle{center.x, center.y, length, width}
+	origin := rl.Vector2{length * 0.5, width * 0.5}
+	rl.DrawTexturePro(r.glow_tex, src, dst, origin, angle_deg, tint)
+}

@@ -36,9 +36,10 @@ UPGRADE_FOCUS_INTERVAL :: 3 // Choose/change upgrade focus every 3rd level (3, 6
 // Melee Sweep, Stab & Dash Configuration
 MELEE_RANGE            :: 68.0
 MELEE_HALF_ANGLE       :: 0.85 // ~48 degrees half-angle (~97 degree total swing arc)
-MELEE_SWING_VISUAL_DUR :: 0.16
-STAB_VISUAL_DUR        :: 0.14
-NOVA_VISUAL_DUR        :: 0.24
+MELEE_SWING_VISUAL_DUR :: 0.38
+STAB_VISUAL_DUR        :: 0.36
+LUNGE_VISUAL_DUR       :: 0.38
+NOVA_VISUAL_DUR        :: 0.32
 MEND_BURST_VISUAL_DUR  :: 0.32
 PLAYER_IFRAME_DURATION :: 0.55
 PLAYER_BASE_MAX_MANA   :: 60.0 // Starting max mana pool
