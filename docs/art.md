@@ -220,9 +220,45 @@ destroy_renderer :: proc(r: ^Renderer) {
 
 ---
 
-## 6. Next Implementation Milestones
+## 6. Moving Toward `art/concept.jpg`: Sprites vs. Procedural/Polygonal Breakdown
+
+Because `palette_swap.fs` multiplies `texel.r * fragColor.r`, **4-tone grayscale pixel-art sprites** (drawn tinted `WHITE` in Pass 1) drop directly into the existing pipeline alongside procedural geometry—inheriting layer palette swaps, bone hit-flashes, dynamic cast shadows, and Pass 3 elemental hue-bleed automatically.
+
+### Asset vs. Procedural Overview
+
+| Visual Element (`art/concept.jpg`) | Recommended Approach | Why & How It Fits the Pipeline |
+| :--- | :--- | :--- |
+| **Player character** (cloaked wanderer + weapon) | **Sprite sheet** (4-tone grayscale, optional cloak accent) | Organic hood folds, cape flow, and stance cannot be faked cleanly with primitives. Needs a compact sheet (~2–4 walk frames, 1–2 idle frames, horizontal flip or 2–4 directions). |
+| **Enemies** (horned beasts, stalkers, spiky brutes, imps) | **Sprite sheets** (4-tone grayscale) | Organic anatomy (horns, teeth, claws, spines) drives horde readability. Pair 2–4 walk frames with procedural squash-and-stretch bob and hit-flash overrides. |
+| **Cracked stone floor & dirt patches** | **Small pixel-art tileset** (4–8 seamless `32x32` or `64x64` 4-tone tiles) | Replaces flat procedural flagstone rectangles in `render_ruined_ground` via `DrawTexturePro` picked deterministically with `tile_hash(tx, ty)`. |
+| **Ruins, dead trees, dry grass, boulders, bones** | **Static 1-frame pixel-art props** (4-tone grayscale) | Hand-pixelated silhouettes add major environmental atmosphere with zero animation frames; scatter deterministically with `tile_hash`. |
+| **HUD portrait & skill/item icons** | **Static pixel-art icons** (`16x16` or `24x24`) | Gives clear visual identity on the skill bar and loadout/inventory screens. |
+| **Elemental slashes, trails, sparks & spells** | **Pure procedural / polygonal + shaders** (`src/render/vfx.odin`) | Abilities dynamically scale in range, arc angle, projectile count, and specialization—procedural meshes/ribbons stay hitbox-accurate without an explosion of sprite sheets. |
+| **Orange glow lighting nearby mobs & floor** | **Pure shader + radial glow** (`vfx_rt` + `composite.fs`) | Already handled by Pass 2 additive light pools (`glow_tex`) and Pass 3 luminance-weighted hue-bleed. |
+| **Ground shadows & contact AO** | **Pure polygonal** (`render_dynamic_shadows`) | Soft ellipses and directional shadow quads projected away from nearby lights work automatically beneath sprite sheets. |
+| **Enemy glowing eyes / Elite & Boss cores** | **Procedural dots/plumes** in Pass 2 | Drawn at offsets on top of the Pass 1 sprite inside `vfx_rt`—no separate emissive sprite animation required. |
+| **HUD frames, HP/MP bars, "LAYER 1" box, minimap** | **Pure polygonal rectangles/lines** (or optional 9-slice border) | Crisp bordered boxes in Pass 4 already match the concept art's UI chrome. |
+| **Distant clouds / fog / vignette** | **Procedural polygons / shader** | Layered scrolling shapes or lightweight shader noise if horizon edges are added later. |
+
+### Achieving Pixel-Crisp Elemental VFX (Like `art/concept.jpg`)
+In `art/concept.jpg`, the fire arc combines **sharp, stepped pixel edges** (bright yellow-white core, jagged orange flame licks, tiny crisp ember flecks) with a **soft warm glow** staining the nearby beasts and cracked stones. This can stay 100% procedural by pairing:
+1. Soft `glow_tex` pools in `vfx_rt` for **environmental lighting and hue-bleed**, and
+2. Crisp jagged polygon ribbons and ember flecks rasterized onto a `.POINT`-filtered `480x270` target so the spell shapes snap to the exact same pixel grid as the world sprites.
+
+### Recommended Incremental Migration Order
+Swap elements in one slice at a time—polygons and 4-tone sprites coexist seamlessly in Pass 1:
+
+1. **Ground tiles & static props:** Author 4–6 seamless `64x64` 4-tone grayscale ground tiles and 5–6 static ruin/grass/rock prop sprites (transforms ~70% of screen area immediately).
+2. **Player sprite sheet:** Add a `16x16` or `24x24` 4-tone grayscale wanderer sheet (idle + 2–4 walk frames).
+3. **Enemy sprite sheets (one tier at a time):** Replace silhouettes incrementally—Basic Chaser → Fast Stalker → Ranged Shooter → Heavy Brute → Elite Vanguard → Boss/Guardians.
+4. **HUD ability icons & portrait:** Replace vector skill-bar icons with `16x16` / `24x24` pixel-art icons.
+5. **Keep VFX, shadows, lighting & UI chrome procedural:** Continue iterating on polygonal elemental meshes, hit-accurate trails, dynamic shadows, and `composite.fs` hue-bleed directly in Odin.
+
+---
+
+## 7. Next Implementation Milestones
 
 1. **Grayscale Asset Conversion:** Build a small script to quantize prototype tiles/sprites into 4 exact luminance bands (`0, 85, 170, 255`) so `palette_swap.fs` maps cleanly without stray mid-tones.
-2. **Layer-Scoped Specialization Color Table:** Define a data-driven chromatic palette for Layer 1's exclusive basic element spires (`Fire` ember orange, `Water` vivid azure, `Earth` mineral jade-green, `Wind` luminous gale-mint) shared by spires, spire guardians, ground hazards, player skills, and HUD icons, while keeping room for distinct Layer 2+ specialization hues.
-3. **Soft Radial Light Sprite:** Generate a single `64x64` radial gradient texture at startup and draw it scaled/tinted into `vfx_rt` under spells, elemental trails, spires, and specialized enemies to drive the ground hue-bleed cheaply.
+2. **Layer-Scoped Specialization Color Table:** Maintain the data-driven chromatic palette for Layer 1's exclusive basic element spires (`Fire` ember orange, `Water` vivid azure, `Earth` deep earthy umber-brown, `Wind` luminous gale-mint) shared by spires, spire guardians, ground hazards, player skills, and HUD icons, while keeping room for distinct Layer 2+ specialization hues (`Blood`, `Ice`, `Storm`).
+3. **Pixel-Crisp vs. Soft VFX Split (Optional Polish):** Evaluate splitting crisp `.POINT`-filtered spell ribbons from soft `.BILINEAR` hue-bleed light pools to match `art/concept.jpg`'s sharp flame edges.
 4. **Integer Letterboxing:** Upgrade `dst` in Pass 3 to snap to the largest integer scale factor that fits the window (with black bars if needed) to eliminate pixel shimmer on non-16:9 monitors.

@@ -10,6 +10,9 @@ Every 3rd or 5th level what is improved on level up can be changed:
 Levels only gain xp on succesful casts. 
 Utility gain every but at slower pace.
 
+Want to split abilities into tiers up to 3 with new tiers being unlocked every second layer: some require previous abilities others are entirely new and require discarding previous abilities.
+- Should also create passives, 3 active and 2 passive, once an ability is unlocked a player can change between them?
+
 ### Starting abilities:
 **Physical abilities**:
 1. Sweep:
@@ -37,6 +40,7 @@ Utility gain every but at slower pace.
     Spawn 3 slowly moving orbs that do y damage each to enemies withing z range.
     Can upgrade number of orbs, damage and range.
 
+
 **Utility abilities**:
 1. Dash: 
     Quick movement in one direction.
@@ -54,3 +58,5 @@ Utility gain every but at slower pace.
 
 **Utility abilities**:
 
+
+## Layer mechanics
