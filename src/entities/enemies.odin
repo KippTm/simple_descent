@@ -154,9 +154,12 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 			continue
 		}
 
-		// Tick status effects & hit-flash timer
+		// Tick status effects, hit-flash & attack animation timers
 		if state.enemies[i].hit_flash_timer > 0 {
 			state.enemies[i].hit_flash_timer = max(0, state.enemies[i].hit_flash_timer - dt)
+		}
+		if state.enemies[i].attack_anim_timer > 0 {
+			state.enemies[i].attack_anim_timer = max(0, state.enemies[i].attack_anim_timer - dt)
 		}
 		flags := state.enemies[i].status_flags
 		speed_mult: f32 = 1.0
@@ -226,6 +229,8 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 			// Primary elemental attack (special_timer)
 			state.enemies[i].special_timer -= dt
 			if state.enemies[i].special_timer <= 0 && dist_sq > 0.001 {
+				state.enemies[i].attack_anim_timer = 0.45
+				state.enemies[i].facing_left = dir_to_player.x < 0
 				base_angle := math.atan2(dir_to_player.y, dir_to_player.x)
 				switch g_spec {
 				case .Fire:
@@ -310,6 +315,8 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 			state.enemies[i].attack_timer -= dt
 			if state.enemies[i].attack_timer <= 0 && dist_sq > 0.001 && dist <= def.attack_range {
 				state.enemies[i].attack_timer = def.attack_cooldown
+				state.enemies[i].attack_anim_timer = 0.42
+				state.enemies[i].facing_left = dir_to_player.x < 0
 				base_angle := math.atan2(dir_to_player.y, dir_to_player.x)
 				count := def.projectile_count
 				half_spread := f32(count - 1) * f32(ENEMY_SPREAD_STEP) * 0.5
@@ -364,6 +371,7 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 		if hit_dist_sq <= contact_dist * contact_dist {
 			// Ranged enemies (preferred_range > 0) deal damage via projectiles only, not on collision
 			if def.preferred_range <= 0 {
+				state.enemies[i].attack_anim_timer = 0.34
 				contact_dmg := state.enemies[i].damage
 				if state.player.reflect_timer > 0 {
 					state.enemies[i].pos = new_pos
@@ -373,6 +381,7 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 					remaining_dmg := abilities.absorb_with_mana_shield(state, contact_dmg)
 					if remaining_dmg > 0 {
 						state.player.hp = max(0, state.player.hp - remaining_dmg)
+						state.player.hurt_anim_timer = structs.HURT_ANIM_DUR
 					}
 					state.player.invuln_timer = structs.PLAYER_IFRAME_DURATION
 				}
@@ -382,6 +391,12 @@ update_enemies :: proc(state: ^structs.Game_State, dt: f32) {
 				push_out := (hit_diff / hit_dist) * (contact_dist - hit_dist + 4.0)
 				new_pos -= push_out
 			}
+		}
+
+		if abs(vel.x) > 8.0 {
+			state.enemies[i].facing_left = vel.x < 0
+		} else if in_aggro_range && abs(to_player.x) > 6.0 {
+			state.enemies[i].facing_left = to_player.x < 0
 		}
 
 		state.enemies[i].vel = vel

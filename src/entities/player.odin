@@ -15,6 +15,9 @@ init_player :: proc(
 ) {
 	player^ = structs.Player {
 		pos                    = {0, 0},
+		aim_dir                = {1, 0},
+		facing_dir             = .Right,
+		active_weapon          = .Sword,
 		hp                     = 100,
 		max_hp                 = 100,
 		hp_regen               = structs.PLAYER_HP_REGEN,
@@ -42,6 +45,22 @@ init_player :: proc(
 		}
 		player.abilities[i] = abilities.make_ability(id)
 	}
+
+	// Pick initial held weapon from the first combat skill in the loadout
+	for i in 0 ..< player.ability_count {
+		switch player.abilities[i].id {
+		case .Sweep, .Stab, .Lunge, .Reflect:
+			player.active_weapon = .Sword
+			return
+		case .Mana_Bolt, .Mana_Shield, .Mana_Nova, .Mana_Orb, .Mend:
+			player.active_weapon = .Wand
+			return
+		case .Knife_Throw:
+			player.active_weapon = .Dagger
+			return
+		case .Dash, .Haste, .None:
+		}
+	}
 }
 
 regenerate_player_hp :: proc(player: ^structs.Player, dt: f32) {
@@ -60,6 +79,15 @@ update_player :: proc(state: ^structs.Game_State, dt: f32, camera: rl.Camera2D) 
 
 	if state.player.invuln_timer > 0 {
 		state.player.invuln_timer = max(0, state.player.invuln_timer - dt)
+	}
+	if state.player.cast_anim_timer > 0 {
+		state.player.cast_anim_timer = max(0, state.player.cast_anim_timer - dt)
+	}
+	if state.player.melee_anim_timer > 0 {
+		state.player.melee_anim_timer = max(0, state.player.melee_anim_timer - dt)
+	}
+	if state.player.hurt_anim_timer > 0 {
+		state.player.hurt_anim_timer = max(0, state.player.hurt_anim_timer - dt)
 	}
 	if state.player.melee_swing_timer > 0 {
 		state.player.melee_swing_timer = max(0, state.player.melee_swing_timer - dt)
@@ -139,6 +167,17 @@ update_player :: proc(state: ^structs.Game_State, dt: f32, camera: rl.Camera2D) 
 	}
 	state.player.pos += state.player.vel * dt
 
+	// Update facing direction from active movement when not mid-action
+	if linalg.length2(state.player.vel) > 25.0 && state.player.melee_anim_timer <= 0 && state.player.cast_anim_timer <= 0 {
+		vx := state.player.vel.x
+		vy := state.player.vel.y
+		if abs(vx) >= abs(vy) * 0.85 {
+			state.player.facing_dir = .Right if vx >= 0 else .Left
+		} else {
+			state.player.facing_dir = .Down if vy >= 0 else .Up
+		}
+	}
+
 	abilities.update_player_elemental_buffs(state, dt, dash_just_ended)
 
 	if state.player.lunge_timer > 0 {
@@ -153,6 +192,7 @@ update_player :: proc(state: ^structs.Game_State, dt: f32, camera: rl.Camera2D) 
 	if linalg.length2(to_mouse) > 0.001 {
 		aim_dir = linalg.normalize(to_mouse)
 	}
+	state.player.aim_dir = aim_dir
 
 	// 3. Manual Ability Activation via Keys "1", "2", "3"
 	if rl.IsKeyPressed(.ONE) || rl.IsKeyPressed(.KP_1) {

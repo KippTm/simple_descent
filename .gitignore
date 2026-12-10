@@ -27,6 +27,9 @@ vgcore.*
 # Save files
 runs.save
 settings.save
+mvp/
+art/cleaned_sheets/
+
 
 # Editor & OS files
 .vscode/

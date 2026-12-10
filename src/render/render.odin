@@ -30,7 +30,7 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 			render_world_spire_prompts(state, camera, theme.palette)
 			render_world_health_bars(state, camera, theme.palette)
 			render_offscreen_enemy_indicators(state, camera, theme.palette)
-			render_hud(state, theme)
+			render_hud(r, state, theme)
 			render_settings(state, theme.palette)
 			if overlay != nil {
 				overlay(state)
@@ -48,7 +48,7 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 		render_world_spire_prompts(state, camera, theme.palette)
 		render_world_health_bars(state, camera, theme.palette)
 		render_offscreen_enemy_indicators(state, camera, theme.palette)
-		render_hud(state, theme)
+		render_hud(r, state, theme)
 		if overlay != nil {
 			overlay(state)
 		}
@@ -60,7 +60,7 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 		render_world_spire_prompts(state, camera, theme.palette)
 		render_world_health_bars(state, camera, theme.palette)
 		render_offscreen_enemy_indicators(state, camera, theme.palette)
-		render_hud(state, theme)
+		render_hud(r, state, theme)
 		render_pause(state, theme.palette)
 		if overlay != nil {
 			overlay(state)
@@ -73,8 +73,8 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 		render_world_spire_prompts(state, camera, theme.palette)
 		render_world_health_bars(state, camera, theme.palette)
 		render_offscreen_enemy_indicators(state, camera, theme.palette)
-		render_hud(state, theme)
-		render_upgrade_select(state, theme.palette)
+		render_hud(r, state, theme)
+		render_upgrade_select(r, state, theme.palette)
 		if overlay != nil {
 			overlay(state)
 		}
@@ -84,8 +84,8 @@ render_game :: proc(r: ^Renderer, state: ^structs.Game_State, camera: rl.Camera2
 		rl.BeginDrawing()
 		composite_to_screen(r, theme)
 		render_world_health_bars(state, camera, theme.palette)
-		render_hud(state, theme)
-		render_spire_select(state, theme.palette)
+		render_hud(r, state, theme)
+		render_spire_select(r, state, theme.palette)
 		if overlay != nil {
 			overlay(state)
 		}
@@ -104,19 +104,21 @@ render_gameplay_passes :: proc(r: ^Renderer, state: ^structs.Game_State, camera:
 	rl.BeginMode2D(vcam)
 	rl.BeginShaderMode(r.palette_shader)
 		set_hit_flash(r, false)
-		render_ruined_ground(camera.target)
+		render_ruined_ground(r, camera.target)
 		render_hazards_base(state)
 	rl.EndShaderMode()
 
-	// Dynamic directional cast shadows fall strictly onto the stone floor beneath entities
-	render_dynamic_shadows(state, camera.target)
+	// Dynamic directional cast shadows fall strictly onto the stone floor beneath entities & tall props
+	render_dynamic_shadows(r, state, camera.target)
 
 	rl.BeginShaderMode(r.palette_shader)
 		set_hit_flash(r, false)
-		render_spires_base(state)
-		render_enemies_base(state)
-		render_projectiles_base(state)
-		render_player_base(state)
+		render_world_props(r, camera.target)
+		render_spires_base(r, state)
+		render_enemies_base(r, state)
+		render_projectiles_base(r, state)
+		render_player_base(r, state)
+		set_hit_flash(r, false)
 	rl.EndShaderMode()
 	rl.EndMode2D()
 	rl.EndTextureMode()
@@ -167,7 +169,8 @@ render_menu_backdrop :: proc(r: ^Renderer, theme: Layer_Theme) {
 	rl.BeginMode2D(vcam)
 	rl.BeginShaderMode(r.palette_shader)
 		set_hit_flash(r, false)
-		render_ruined_ground(backdrop_cam.target)
+		render_ruined_ground(r, backdrop_cam.target)
+		render_world_props(r, backdrop_cam.target)
 	rl.EndShaderMode()
 	rl.EndMode2D()
 	rl.EndTextureMode()
@@ -234,7 +237,8 @@ render_loadout_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: La
 	rl.BeginMode2D(vcam)
 	rl.BeginShaderMode(r.palette_shader)
 		set_hit_flash(r, false)
-		render_ruined_ground(backdrop_cam.target)
+		render_ruined_ground(r, backdrop_cam.target)
+		render_world_props(r, backdrop_cam.target)
 	rl.EndShaderMode()
 	rl.EndMode2D()
 	rl.EndTextureMode()
@@ -246,7 +250,7 @@ render_loadout_scene :: proc(r: ^Renderer, state: ^structs.Game_State, theme: La
 	rl.BeginDrawing()
 	composite_to_screen(r, theme)
 	rl.DrawRectangle(0, 0, states.screen_width(), states.screen_height(), palette_color(theme.palette, 0, 155))
-	render_loadout_select(state, theme.palette)
+	render_loadout_select(r, state, theme.palette)
 	if overlay != nil {
 		overlay(state)
 	}
@@ -263,9 +267,109 @@ tile_hash :: #force_inline proc(tx, ty: i32) -> u32 {
 	return h ~ (h >> 16)
 }
 
-// Procedural decaying flagstone courtyard built mostly of weathered stone slabs (TONE_1)
-// with dark TONE_0 mortar seams & cracks so both dynamic shadows and spell light pools read clearly.
-render_ruined_ground :: proc(center_pos: [2]f32) {
+// Deterministic environmental prop classification for cell `(tx, ty)` on the PROP_CELL grid.
+PROP_CELL :: 128
+
+Prop_Placement :: struct {
+	kind:     enum u8 { None, Mid, Large },
+	frame:    int,
+	pos:      [2]f32,
+	target_h: f32,
+	flip_x:   bool,
+}
+
+eval_world_prop :: proc(tx, ty: i32) -> Prop_Placement {
+	h := tile_hash(tx + 713, ty - 419)
+	roll := (h >> 16) & 0xFF
+	wx := f32(tx * PROP_CELL)
+	wy := f32(ty * PROP_CELL)
+	px := wx + 20.0 + f32((h >> 8) & 0x3F) * 1.35
+	py := wy + 20.0 + f32((h >> 2) & 0x3F) * 1.35
+	flip_x := ((h >> 24) & 1) == 1
+
+	// Keep the immediate starting courtyard around (0, 0) open
+	if px * px + py * py < 140.0 * 140.0 {
+		return {}
+	}
+
+	// ~1.8% large landmarks (2B: dead trees, crags, ruined wall arch)
+	if roll < 5 {
+		frame := int((h >> 25) % 5)
+		base_h: f32 = 116.0 if frame < 2 else (106.0 if frame < 4 else 98.0)
+		return Prop_Placement{
+			kind     = .Large,
+			frame    = frame,
+			pos      = {px, py},
+			target_h = base_h + f32((h >> 28) & 7) * 2.5,
+			flip_x   = flip_x,
+		}
+	}
+
+	// ~5.5% mid-size debris/ruins (2A row 1: frames 7..13)
+	if roll < 19 {
+		frame := 7 + int((h >> 25) % 7)
+		base_h: f32 = 44.0 if frame <= 8 else 56.0
+		return Prop_Placement{
+			kind     = .Mid,
+			frame    = frame,
+			pos      = {px, py},
+			target_h = base_h + f32((h >> 28) & 7) * 1.6,
+			flip_x   = flip_x,
+		}
+	}
+
+	return {}
+}
+
+// Decaying ruined stone floor: tiles seamless 4-tone sheets (1A/1B) + flat walk-over clutter (2A row 0),
+// falling back cleanly to procedural flagstones when textures are unavailable (e.g. headless tests).
+render_ruined_ground :: proc(r: ^Renderer, center_pos: [2]f32) {
+	if r.sprites.ground_a.loaded {
+		GROUND_TILE :: 256
+		gx0 := i32(math.floor(center_pos.x / f32(GROUND_TILE)))
+		gy0 := i32(math.floor(center_pos.y / f32(GROUND_TILE)))
+
+		for ty := gy0 - 3; ty <= gy0 + 3; ty += 1 {
+			for tx := gx0 - 4; tx <= gx0 + 4; tx += 1 {
+				h := tile_hash(tx, ty)
+				use_b := r.sprites.ground_b.loaded && ((h & 3) == 0)
+				sheet := r.sprites.ground_b if use_b else r.sprites.ground_a
+				w := f32(sheet.tex.width)
+				h_px := f32(sheet.tex.height)
+				src := rl.Rectangle{
+					0,
+					0,
+					-w if ((h >> 4) & 1) == 1 else w,
+					-h_px if ((h >> 5) & 1) == 1 else h_px,
+				}
+				dst := rl.Rectangle{f32(tx * GROUND_TILE), f32(ty * GROUND_TILE), f32(GROUND_TILE), f32(GROUND_TILE)}
+				rl.DrawTexturePro(sheet.tex, src, dst, {0, 0}, 0.0, rl.WHITE)
+			}
+		}
+
+		// Small flat walk-over clutter (2A row 0: grass tufts, rubble, skulls — no cast shadows)
+		if r.sprites.props_small_mid.loaded {
+			CLUTTER_CELL :: 96
+			cx0 := i32(math.floor(center_pos.x / f32(CLUTTER_CELL)))
+			cy0 := i32(math.floor(center_pos.y / f32(CLUTTER_CELL)))
+			for ty := cy0 - 6; ty <= cy0 + 6; ty += 1 {
+				for tx := cx0 - 9; tx <= cx0 + 9; tx += 1 {
+					h := tile_hash(tx - 193, ty + 887)
+					if ((h >> 12) & 0xFF) < 42 {
+						frame := int((h >> 20) % 7) // 0..2 grass, 3..4 rubble, 5..6 bones
+						px := f32(tx * CLUTTER_CELL) + 12.0 + f32((h >> 4) & 0x3F) * 1.1
+						py := f32(ty * CLUTTER_CELL) + 12.0 + f32((h >> 10) & 0x3F) * 1.1
+						clutter_h := f32(24 + int((h >> 24) & 7))
+						flip_x := ((h >> 28) & 1) == 1
+						draw_sheet_grounded(r.sprites.props_small_mid, frame, {px, py}, clutter_h, flip_x, 0.85)
+					}
+				}
+			}
+		}
+		return
+	}
+
+	// Procedural fallback if ground textures are missing
 	TILE :: 64
 	cx := i32(math.floor(center_pos.x / f32(TILE)))
 	cy := i32(math.floor(center_pos.y / f32(TILE)))
@@ -276,20 +380,17 @@ render_ruined_ground :: proc(center_pos: [2]f32) {
 			wx := f32(tx * TILE)
 			wy := f32(ty * TILE)
 
-			// ~88% of tiles carry a weathered stone flagstone separated by TONE_0 mortar seams
 			if (h & 0xFF) < 224 {
 				inset := f32(3 + int((h >> 8) & 2))
 				slab_w := f32(TILE) - inset * 2.0
 				slab_h := f32(TILE) - inset * 2.0
 				rl.DrawRectangleRec({wx + inset, wy + inset, slab_w, slab_h}, TONE_1)
 
-				// Subtle worn top/left bevel highlight on ~18% of slabs to catch passing light
 				if ((h >> 10) & 31) < 6 {
 					rl.DrawRectangleRec({wx + inset, wy + inset, slab_w, 2.0}, TONE_2)
 					rl.DrawRectangleRec({wx + inset, wy + inset, 2.0, slab_h * 0.6}, TONE_2)
 				}
 
-				// Cracks & broken notches cutting through weathered flagstones
 				crack_kind := (h >> 12) & 7
 				if crack_kind == 0 {
 					rl.DrawLineEx({wx + inset + 6, wy + inset}, {wx + inset + slab_w * 0.55, wy + inset + slab_h * 0.65}, 2.5, TONE_0)
@@ -300,7 +401,6 @@ render_ruined_ground :: proc(center_pos: [2]f32) {
 				}
 			}
 
-			// Sparse fallen stone plinths (~4% of tiles) that catch light & cast dynamic shadows
 			debris_roll := (h >> 16) & 0xFF
 			if debris_roll < 10 {
 				ox := wx + 14.0 + f32((h >> 24) & 15)
@@ -310,6 +410,27 @@ render_ruined_ground :: proc(center_pos: [2]f32) {
 				rl.DrawRectangleRec({ox, oy, bw, bh}, TONE_2)
 				rl.DrawRectangleRec({ox + 2, oy + 2, bw - 4, bh - 4}, TONE_1)
 				rl.DrawRectangleLinesEx({ox, oy, bw, bh}, 1.5, TONE_0)
+			}
+		}
+	}
+}
+
+// Tall & mid-size static props (2A row 1 + 2B landmarks) drawn above ground cast shadows.
+render_world_props :: proc(r: ^Renderer, center_pos: [2]f32) {
+	if !r.sprites.props_small_mid.loaded && !r.sprites.props_large.loaded do return
+
+	px0 := i32(math.floor(center_pos.x / f32(PROP_CELL)))
+	py0 := i32(math.floor(center_pos.y / f32(PROP_CELL)))
+
+	for ty := py0 - 5; ty <= py0 + 5; ty += 1 {
+		for tx := px0 - 7; tx <= px0 + 7; tx += 1 {
+			p := eval_world_prop(tx, ty)
+			switch p.kind {
+			case .None:
+			case .Mid:
+				draw_sheet_grounded(r.sprites.props_small_mid, p.frame, p.pos, p.target_h, p.flip_x, 0.88)
+			case .Large:
+				draw_sheet_grounded(r.sprites.props_large, p.frame, p.pos, p.target_h, p.flip_x, 0.90)
 			}
 		}
 	}
@@ -396,7 +517,7 @@ draw_cast_shadow :: proc(
 	}
 }
 
-render_dynamic_shadows :: proc(state: ^structs.Game_State, camera_target: [2]f32) {
+render_dynamic_shadows :: proc(r: ^Renderer, state: ^structs.Game_State, camera_target: [2]f32) {
 	lights: [MAX_SHADOW_LIGHTS]Shadow_Light
 	light_count := 0
 
@@ -472,21 +593,38 @@ render_dynamic_shadows :: proc(state: ^structs.Game_State, camera_target: [2]f32
 
 	active_lights := lights[:light_count]
 
-	// 1. Ruined stone plinths cast dynamic shadows matching render_ruined_ground
-	TILE :: 64
-	cx := i32(math.floor(camera_target.x / f32(TILE)))
-	cy := i32(math.floor(camera_target.y / f32(TILE)))
-	for ty := cy - 7; ty <= cy + 7; ty += 1 {
-		for tx := cx - 12; tx <= cx + 12; tx += 1 {
-			h := tile_hash(tx, ty)
-			if ((h >> 16) & 0xFF) < 10 {
-				wx := f32(tx * TILE)
-				wy := f32(ty * TILE)
-				ox := wx + 14.0 + f32((h >> 24) & 15)
-				oy := wy + 14.0 + f32((h >> 28) & 15)
-				bw := f32(16 + int((h >> 4) & 7))
-				bh := f32(10 + int((h >> 7) & 7))
-				draw_cast_shadow({ox + bw * 0.5, oy + bh * 0.5}, max(bw, bh) * 0.48, 1.35, active_lights)
+	// 1. Mid-size & large ruin props cast dynamic shadows matching render_world_props
+	if r.sprites.props_small_mid.loaded || r.sprites.props_large.loaded {
+		px0 := i32(math.floor(camera_target.x / f32(PROP_CELL)))
+		py0 := i32(math.floor(camera_target.y / f32(PROP_CELL)))
+		for ty := py0 - 5; ty <= py0 + 5; ty += 1 {
+			for tx := px0 - 7; tx <= px0 + 7; tx += 1 {
+				p := eval_world_prop(tx, ty)
+				switch p.kind {
+				case .None:
+				case .Mid:
+					draw_cast_shadow({p.pos.x, p.pos.y - 6.0}, p.target_h * 0.30, 1.45, active_lights)
+				case .Large:
+					draw_cast_shadow({p.pos.x, p.pos.y - 8.0}, p.target_h * 0.22, 2.35, active_lights)
+				}
+			}
+		}
+	} else {
+		TILE :: 64
+		cx := i32(math.floor(camera_target.x / f32(TILE)))
+		cy := i32(math.floor(camera_target.y / f32(TILE)))
+		for ty := cy - 7; ty <= cy + 7; ty += 1 {
+			for tx := cx - 12; tx <= cx + 12; tx += 1 {
+				h := tile_hash(tx, ty)
+				if ((h >> 16) & 0xFF) < 10 {
+					wx := f32(tx * TILE)
+					wy := f32(ty * TILE)
+					ox := wx + 14.0 + f32((h >> 24) & 15)
+					oy := wy + 14.0 + f32((h >> 28) & 15)
+					bw := f32(16 + int((h >> 4) & 7))
+					bh := f32(10 + int((h >> 7) & 7))
+					draw_cast_shadow({ox + bw * 0.5, oy + bh * 0.5}, max(bw, bh) * 0.48, 1.35, active_lights)
+				}
 			}
 		}
 	}
@@ -517,28 +655,40 @@ render_dynamic_shadows :: proc(state: ^structs.Game_State, camera_target: [2]f32
 	draw_cast_shadow(player.pos, player.radius, 1.60, active_lights, 0)
 }
 
-render_spires_base :: proc(state: ^structs.Game_State) {
+render_spires_base :: proc(r: ^Renderer, state: ^structs.Game_State) {
 	for i in 0 ..< state.spire_count {
 		spire := state.spires[i]
 		p := spire.pos
-		r := spire.radius
+		rad := spire.radius
 
-		// Grounded stone dais shadow & octagonal altar base in strict 4-color tones
-		rl.DrawEllipse(i32(p.x), i32(p.y + r * 0.65), r * 1.6, r * 0.72, TONE_0)
-		rl.DrawPoly({p.x, p.y}, 8, r * 1.25, 22.5, TONE_1)
-		rl.DrawPolyLinesEx({p.x, p.y}, 8, r * 1.25, 22.5, 3.0, TONE_2)
+		if r.sprites.spires_anchor.loaded {
+			anchor := [2]f32{p.x, p.y + rad * 0.55}
+			SPIRE_SPRITE_H :: 148.0
+			if spire.claimed && spire.deplete_timer > 0 && r.sprites.spires_deplete.loaded {
+				prog := 1.0 - clamp(spire.deplete_timer / f32(structs.SPIRE_DEPLETE_ANIM_DUR), f32(0.0), f32(1.0))
+				frame := min(int(prog * 3.0), 2)
+				draw_sheet_grounded(r.sprites.spires_deplete, frame, anchor, SPIRE_SPRITE_H, false, 0.84)
+			} else {
+				frame := 2 if spire.claimed else (1 if spire.guardian_defeated else 0)
+				draw_sheet_grounded(r.sprites.spires_anchor, frame, anchor, SPIRE_SPRITE_H, false, 0.84)
+			}
+			continue
+		}
 
-		// Towering carved obelisk shaft rising above the pedestal
-		shaft_w := r * 0.72
-		shaft_h := r * 2.35
+		// Procedural fallback when spire textures are unavailable
+		rl.DrawEllipse(i32(p.x), i32(p.y + rad * 0.65), rad * 1.6, rad * 0.72, TONE_0)
+		rl.DrawPoly({p.x, p.y}, 8, rad * 1.25, 22.5, TONE_1)
+		rl.DrawPolyLinesEx({p.x, p.y}, 8, rad * 1.25, 22.5, 3.0, TONE_2)
+
+		shaft_w := rad * 0.72
+		shaft_h := rad * 2.35
 		rl.DrawRectangleRec({p.x - shaft_w * 0.5, p.y - shaft_h, shaft_w, shaft_h}, TONE_1)
 		rl.DrawRectangleRec({p.x - shaft_w * 0.5, p.y - shaft_h, shaft_w * 0.35, shaft_h}, TONE_2)
 		rl.DrawRectangleLinesEx({p.x - shaft_w * 0.5, p.y - shaft_h, shaft_w, shaft_h}, 2.0, TONE_0)
 
-		// Pointed capstone (bright bone if active, weathered dull stone if depleted)
 		cap_tone := TONE_2 if spire.claimed else TONE_3
 		rl.DrawTriangle(
-			{p.x, p.y - shaft_h - r * 0.85},
+			{p.x, p.y - shaft_h - rad * 0.85},
 			{p.x - shaft_w * 0.55, p.y - shaft_h},
 			{p.x + shaft_w * 0.55, p.y - shaft_h},
 			cap_tone,
@@ -546,8 +696,9 @@ render_spires_base :: proc(state: ^structs.Game_State) {
 	}
 }
 
-render_enemies_base :: proc(state: ^structs.Game_State) {
+render_enemies_base :: proc(r: ^Renderer, state: ^structs.Game_State) {
 	t := state.run_timer
+	cur_flash := false
 
 	for i in 0 ..< state.enemy_count {
 		pos := state.enemies[i].pos
@@ -555,18 +706,127 @@ render_enemies_base :: proc(state: ^structs.Game_State) {
 		rad := state.enemies[i].radius
 		kind := state.enemies[i].kind
 		flashing := state.enemies[i].hit_flash_timer > 0
+		is_guardian := state.enemies[i].is_spire_guardian
+		flip_x := state.enemies[i].facing_left
+		atk_t := state.enemies[i].attack_anim_timer
 
-		// Subtle squash-and-stretch stride motion when moving
-		moving := (vel.x * vel.x + vel.y * vel.y) > 4.0
-		bob: f32 = math.sin(t * 9.0 + f32(i) * 1.7) * 0.08 if moving else 0.0
-		sx := rad * (1.0 + bob)
-		sy := rad * (1.0 - bob)
+		moving := (vel.x * vel.x + vel.y * vel.y) > 9.0
+		bob: f32 = math.sin(t * 9.0 + f32(i) * 1.7) * 0.04 if moving else 0.0
+		anchor := [2]f32{pos.x, pos.y + rad * 0.78}
 
-		// Grounded drop shadow in darkest tone
+		// Grounded drop shadow in darkest tone (never hit-flashed)
+		if cur_flash {
+			set_hit_flash(r, false)
+			cur_flash = false
+		}
 		rl.DrawEllipse(i32(pos.x), i32(pos.y + rad * 0.78), rad * 0.95, rad * 0.42, TONE_0)
 
+		if flashing != cur_flash {
+			set_hit_flash(r, flashing)
+			cur_flash = flashing
+		}
+
+		// Select sprite sheet, frame, and normalized world height for this enemy tier / guardian
+		sheet: Sprite_Sheet
+		frame := 0
+		target_h: f32 = 54.0
+
+		if is_guardian && r.sprites.enemy_guardian.loaded {
+			target_h = 104.0
+			if state.enemies[i].dash_timer > 0 && r.sprites.enemy_guardian_special.loaded {
+				sheet = r.sprites.enemy_guardian_special
+				frame = 3 + (int(t * 10.0) % 2)
+			} else if (atk_t > 0 || state.enemies[i].special_timer < 0.30) && r.sprites.enemy_guardian_special.loaded {
+				sheet = r.sprites.enemy_guardian_special
+				if atk_t > 0 {
+					frame = 1 if atk_t > 0.22 else 2
+				} else {
+					frame = 0
+				}
+			} else {
+				sheet = r.sprites.enemy_guardian
+				frame = (2 + (int(t * 7.0 + f32(i)) % 4)) if moving else (int(t * 3.0 + f32(i)) % 2)
+			}
+		} else {
+			switch kind {
+			case .Basic_Chaser:
+				sheet = r.sprites.enemy_chaser
+				target_h = 54.0
+				if atk_t > 0 {
+					frame = 4 if atk_t > 0.17 else 5
+				} else {
+					frame = (int(t * 8.5 + f32(i) * 1.3) % 4) if moving else 0
+				}
+
+			case .Fast_Stalker:
+				sheet = r.sprites.enemy_stalker
+				target_h = 40.0
+				if atk_t > 0 {
+					frame = 4 if atk_t > 0.17 else 5
+				} else {
+					frame = (int(t * 12.0 + f32(i) * 1.7) % 4) if moving else 0
+				}
+
+			case .Ranged_Shooter:
+				if (atk_t > 0 || state.enemies[i].attack_timer < 0.35) && r.sprites.enemy_shooter_cast.loaded {
+					sheet = r.sprites.enemy_shooter_cast
+					target_h = 84.0
+					frame = 1 if atk_t > 0 else 0
+				} else {
+					sheet = r.sprites.enemy_shooter
+					target_h = 74.0
+					frame = (2 + (int(t * 7.5 + f32(i)) % 4)) if moving else (int(t * 3.0 + f32(i)) % 2)
+				}
+
+			case .Heavy_Brute:
+				sheet = r.sprites.enemy_brute
+				target_h = 84.0
+				if atk_t > 0 {
+					frame = 4 if atk_t > 0.17 else 5
+				} else {
+					frame = (int(t * 6.5 + f32(i)) % 4) if moving else 0
+				}
+
+			case .Elite_Vanguard:
+				if atk_t > 0 && r.sprites.enemy_vanguard_cleave.loaded {
+					sheet = r.sprites.enemy_vanguard_cleave
+					target_h = 98.0
+					frame = 0 if atk_t > 0.17 else 1
+				} else {
+					sheet = r.sprites.enemy_vanguard
+					target_h = 92.0
+					frame = (2 + (int(t * 8.0 + f32(i)) % 4)) if moving else (int(t * 3.0 + f32(i)) % 2)
+				}
+
+			case .Boss:
+				if (atk_t > 0 || state.enemies[i].attack_timer < 0.40) && r.sprites.enemy_boss_special.loaded {
+					sheet = r.sprites.enemy_boss_special
+					target_h = 138.0
+					if atk_t > 0 {
+						frame = 1 if atk_t > 0.18 else 2
+					} else {
+						frame = 0
+					}
+				} else {
+					sheet = r.sprites.enemy_boss
+					target_h = 132.0
+					frame = (2 + (int(t * 6.0 + f32(i)) % 4)) if moving else (int(t * 2.5 + f32(i)) % 2)
+				}
+			}
+		}
+
+		if draw_sheet_grounded(sheet, frame, anchor, target_h, flip_x, 0.94, 1.0 + bob, 1.0 - bob) {
+			continue
+		}
+
+		// Procedural fallback when enemy textures are unavailable
+		if cur_flash {
+			set_hit_flash(r, false)
+			cur_flash = false
+		}
+		sx := rad * (1.0 + bob * 2.0)
+		sy := rad * (1.0 - bob * 2.0)
 		if flashing {
-			// Crisp solid bone hit-flash (TONE_3 -> u_palette[3])
 			switch kind {
 			case .Basic_Chaser, .Heavy_Brute:
 				rl.DrawRectangleV({pos.x - sx, pos.y - sy}, {sx * 2.0, sy * 2.0}, TONE_3)
@@ -580,37 +840,27 @@ render_enemies_base :: proc(state: ^structs.Game_State) {
 			continue
 		}
 
-		// High-readability 4-color silhouettes: dark TONE_0 outer framing separates from TONE_1 flagstones,
-		// while TONE_2 bodies and TONE_3 bone crests/eyes separate crisply from TONE_0 voids.
 		switch kind {
 		case .Basic_Chaser:
-			// Hollow grunt: bold dark outer frame, light-stone TONE_2 body, bright bone brow/eyes
 			outer := rl.Rectangle{pos.x - sx - 2.5, pos.y - sy - 2.5, (sx + 2.5) * 2.0, (sy + 2.5) * 2.0}
 			rect := rl.Rectangle{pos.x - sx, pos.y - sy, sx * 2.0, sy * 2.0}
 			rl.DrawRectangleRec(outer, TONE_0)
 			rl.DrawRectangleRec(rect, TONE_2)
 			rl.DrawRectangleRec({pos.x - sx * 0.65, pos.y - sy * 0.15, sx * 1.3, sy * 0.55}, TONE_1)
-			// Bright bone visor crest so grunts are immediately recognizable in dark ruins
 			rl.DrawRectangleRec({pos.x - sx * 0.68, pos.y - sy * 0.72, sx * 1.36, sy * 0.42}, TONE_3)
 			rl.DrawCircleV({pos.x - sx * 0.30, pos.y - sy * 0.48}, 1.8, TONE_0)
 			rl.DrawCircleV({pos.x + sx * 0.30, pos.y - sy * 0.48}, 1.8, TONE_0)
-
 		case .Fast_Stalker:
-			// Lean predator diamond: dark outer frame, bright TONE_2 blade body & bone spine
 			rl.DrawPoly({pos.x, pos.y}, 4, rad * 1.48, 0.0, TONE_0)
 			rl.DrawPoly({pos.x, pos.y}, 4, rad * 1.26, 0.0, TONE_2)
 			rl.DrawPoly({pos.x, pos.y}, 4, rad * 0.68, 0.0, TONE_3)
 			rl.DrawCircleV({pos.x, pos.y}, rad * 0.24, TONE_0)
-
 		case .Ranged_Shooter:
-			// Hooded hexagonal cultist: dark halo, TONE_2 mantle, bone rim & hollow arcane core
 			rl.DrawPoly({pos.x, pos.y}, 6, rad * 1.34, 0.0, TONE_0)
 			rl.DrawPoly({pos.x, pos.y}, 6, rad * 1.15, 0.0, TONE_2)
 			rl.DrawPolyLinesEx({pos.x, pos.y}, 6, rad * 1.15, 0.0, 2.5, TONE_3)
 			rl.DrawCircleV({pos.x, pos.y}, rad * 0.48, TONE_0)
-
 		case .Heavy_Brute:
-			// Broad iron-plated juggernaut: heavy dark frame, TONE_2 hull, bone pauldrons & iron core
 			outer := rl.Rectangle{pos.x - sx - 3.0, pos.y - sy - 3.0, (sx + 3.0) * 2.0, (sy + 3.0) * 2.0}
 			rect := rl.Rectangle{pos.x - sx, pos.y - sy, sx * 2.0, sy * 2.0}
 			rl.DrawRectangleRec(outer, TONE_0)
@@ -618,16 +868,12 @@ render_enemies_base :: proc(state: ^structs.Game_State) {
 			rl.DrawRectangleLinesEx(rect, 3.5, TONE_3)
 			rl.DrawRectangleRec({pos.x - sx * 0.48, pos.y - sy * 0.42, sx * 0.96, sy * 0.88}, TONE_0)
 			rl.DrawRectangleRec({pos.x - sx * 0.42, pos.y - sy * 0.72, sx * 0.84, 3.5}, TONE_3)
-
 		case .Elite_Vanguard:
-			// Armored octagonal champion: dark outer border, TONE_2 armor, bright bone rim around chromatic core
 			rl.DrawPoly({pos.x, pos.y}, 8, rad * 1.28, 22.5, TONE_0)
 			rl.DrawPoly({pos.x, pos.y}, 8, rad * 1.12, 22.5, TONE_2)
 			rl.DrawPolyLinesEx({pos.x, pos.y}, 8, rad * 1.12, 22.5, 3.5, TONE_3)
 			rl.DrawPoly({pos.x, pos.y}, 4, rad * 0.56, 0.0, TONE_0)
-
 		case .Boss:
-			// Towering monolith boss: heavy dark silhouette, plated hull & bone crown spikes around chromatic heart
 			rl.DrawPoly({pos.x, pos.y}, 8, rad * 1.28, 22.5, TONE_0)
 			rl.DrawPoly({pos.x, pos.y}, 8, rad * 1.08, 22.5, TONE_2)
 			rl.DrawPolyLinesEx({pos.x, pos.y}, 8, rad * 1.08, 22.5, 3.5, TONE_3)
@@ -635,9 +881,13 @@ render_enemies_base :: proc(state: ^structs.Game_State) {
 			rl.DrawCircleV({pos.x, pos.y}, rad * 0.46, TONE_0)
 		}
 	}
+
+	if cur_flash {
+		set_hit_flash(r, false)
+	}
 }
 
-render_projectiles_base :: proc(state: ^structs.Game_State) {
+render_projectiles_base :: proc(r: ^Renderer, state: ^structs.Game_State) {
 	t := state.run_timer
 	for i in 0 ..< state.projectile_count {
 		pos := state.projectiles[i].pos
@@ -645,14 +895,19 @@ render_projectiles_base :: proc(state: ^structs.Game_State) {
 		rad := state.projectiles[i].radius
 		switch state.projectiles[i].kind {
 		case .Returning_Knife:
-			angle := math.atan2(vel.y, vel.x)
-			dir := [2]f32{math.cos(angle), math.sin(angle)}
-			tail := pos - dir * 9.0
-			tip := pos + dir * 9.0
 			rl.DrawEllipse(i32(pos.x), i32(pos.y + 8.0), 7.5, 3.0, TONE_0)
-			rl.DrawLineEx({tail.x, tail.y}, {tip.x, tip.y}, 4.5, TONE_0)
-			rl.DrawLineEx({tail.x, tail.y}, {tip.x, tip.y}, 3.0, TONE_2)
-			rl.DrawCircleV({tip.x, tip.y}, 3.0, TONE_3)
+			if r.sprites.knife_spin.loaded {
+				spin_frame := int(t * 20.0 + f32(i) * 1.3) % 4
+				draw_sheet_centered(r.sprites.knife_spin, spin_frame, pos, 26.0)
+			} else {
+				angle := math.atan2(vel.y, vel.x)
+				dir := [2]f32{math.cos(angle), math.sin(angle)}
+				tail := pos - dir * 9.0
+				tip := pos + dir * 9.0
+				rl.DrawLineEx({tail.x, tail.y}, {tip.x, tip.y}, 4.5, TONE_0)
+				rl.DrawLineEx({tail.x, tail.y}, {tip.x, tip.y}, 3.0, TONE_2)
+				rl.DrawCircleV({tip.x, tip.y}, 3.0, TONE_3)
+			}
 		case .Bolt:
 			// Lively ground shadow + streaking shadow wake beneath flying bolt
 			bob := math.sin(t * 24.0 + f32(i) * 2.1) * 1.4
@@ -710,10 +965,66 @@ render_projectiles_base :: proc(state: ^structs.Game_State) {
 	}
 }
 
-render_player_base :: proc(state: ^structs.Game_State) {
+draw_player_weapon_overlay :: proc(r: ^Renderer, player: ^structs.Player, anchor: [2]f32) {
+	if !r.sprites.player_weapons.loaded do return
+
+	row := 0
+	target_size: f32 = 34.0
+	switch player.active_weapon {
+	case .Sword:
+		row = 0
+		target_size = 34.0
+	case .Wand:
+		row = 1
+		target_size = 30.0
+	case .Dagger:
+		row = 2
+		target_size = 22.0
+	}
+
+	raised := player.reflect_timer > 0 || player.nova_visual_timer > 0 || player.mend_timer > 0
+	acting := player.melee_anim_timer > 0 || player.cast_anim_timer > 0 || player.lunge_timer > 0
+
+	col := 0
+	rot_deg: f32 = 0.0
+	flip_x := player.facing_dir == .Left
+	offset: [2]f32
+
+	if acting {
+		col = 2 // Horizontal forward-pointing pose rotated along aim_dir
+		flip_x = false
+		aim := player.aim_dir
+		if aim.x * aim.x + aim.y * aim.y < 0.001 {
+			aim = {1, 0}
+		}
+		rot_deg = math.atan2(aim.y, aim.x) * (180.0 / math.PI)
+		offset = {aim.x * 16.0, -24.0 + aim.y * 12.0}
+	} else if raised {
+		col = 3
+		side: f32 = -1.0 if player.facing_dir == .Left else 1.0
+		offset = {side * 12.0, -32.0}
+	} else if player.facing_dir == .Down {
+		col = 1
+		flip_x = false
+		offset = {11.0, -22.0}
+	} else if player.facing_dir == .Up {
+		col = 1
+		flip_x = false
+		offset = {10.0, -26.0}
+	} else {
+		col = 0
+		side: f32 = -1.0 if player.facing_dir == .Left else 1.0
+		offset = {side * 12.0, -24.0}
+	}
+
+	draw_sheet_centered(r.sprites.player_weapons, row * 4 + col, anchor + offset, target_size, rot_deg, flip_x)
+}
+
+render_player_base :: proc(r: ^Renderer, state: ^structs.Game_State) {
 	player := &state.player
 	p_pos := player.pos
 	p_rad := player.radius
+	t := state.run_timer
 
 	// Crisp 4-color steel/bone geometry for base abilities (stays snappy during the strike window
 	// while specialized elemental VFX linger smoothly in the air in Pass 2)
@@ -788,8 +1099,70 @@ render_player_base :: proc(state: ^structs.Game_State) {
 	// Ground shadow
 	rl.DrawEllipse(i32(p_pos.x), i32(p_pos.y + p_rad * 0.78), p_rad * 1.15, p_rad * 0.48, TONE_0)
 
-	// Cloaked wanderer silhouette using highest bone contrast + bold dark framing so player stays unmistakably readable
-	if player.invuln_timer > 0 && int(player.invuln_timer * 20.0) % 2 == 0 {
+	// Capeless protagonist sprite (4A-4E) + skill-matched weapon overlay (4F)
+	flashing := player.invuln_timer > 0 && int(player.invuln_timer * 20.0) % 2 == 0
+	if r.sprites.player_idle.loaded {
+		PLAYER_SPRITE_H :: 58.0
+		anchor := [2]f32{p_pos.x, p_pos.y + p_rad * 0.78}
+		flip_x := player.facing_dir == .Left
+		dir_idx := 0
+		switch player.facing_dir {
+		case .Right, .Left: dir_idx = 0
+		case .Down:         dir_idx = 1
+		case .Up:           dir_idx = 2
+		}
+
+		sheet := r.sprites.player_idle
+		frame := dir_idx
+		target_h: f32 = PLAYER_SPRITE_H
+		scale_y: f32 = 1.0
+		vel_sq := player.vel.x * player.vel.x + player.vel.y * player.vel.y
+
+		if player.dash_timer > 0 && r.sprites.player_dash_hurt.loaded {
+			sheet = r.sprites.player_dash_hurt
+			frame = dir_idx
+			target_h = PLAYER_SPRITE_H * 0.94
+		} else if player.hurt_anim_timer > 0 && r.sprites.player_dash_hurt.loaded {
+			sheet = r.sprites.player_dash_hurt
+			frame = 3
+		} else if (player.melee_anim_timer > 0 || player.lunge_timer > 0) && r.sprites.player_combat.loaded {
+			sheet = r.sprites.player_combat
+			phase := 0 if player.melee_anim_timer > f32(structs.ATTACK_ANIM_DUR) * 0.65 else 1
+			frame = dir_idx * 2 + phase
+		} else if player.cast_anim_timer > 0 && r.sprites.player_combat.loaded {
+			sheet = r.sprites.player_combat
+			phase := 0 if player.cast_anim_timer > f32(structs.CAST_ANIM_DUR) * 0.65 else 1
+			frame = 6 + dir_idx * 2 + phase
+		} else if vel_sq > 25.0 {
+			walk_step := int(t * 10.0) % 4
+			if dir_idx == 0 && r.sprites.player_walk_side.loaded {
+				sheet = r.sprites.player_walk_side
+				frame = walk_step
+			} else if dir_idx == 1 && r.sprites.player_walk_ud.loaded {
+				sheet = r.sprites.player_walk_ud
+				frame = walk_step
+			} else if dir_idx == 2 && r.sprites.player_walk_ud.loaded {
+				sheet = r.sprites.player_walk_ud
+				frame = 4 + walk_step
+			}
+		} else {
+			scale_y = 1.0 + math.sin(t * 3.5) * 0.02
+		}
+
+		if flashing do set_hit_flash(r, true)
+		if player.facing_dir == .Up {
+			draw_player_weapon_overlay(r, player, anchor)
+		}
+		draw_sheet_grounded(sheet, frame, anchor, target_h, flip_x, 0.94, 1.0, scale_y)
+		if player.facing_dir != .Up {
+			draw_player_weapon_overlay(r, player, anchor)
+		}
+		if flashing do set_hit_flash(r, false)
+		return
+	}
+
+	// Procedural fallback when player textures are unavailable
+	if flashing {
 		rl.DrawCircleV({p_pos.x, p_pos.y}, p_rad + 2.5, TONE_3)
 	} else {
 		rl.DrawCircleV({p_pos.x, p_pos.y}, p_rad + 2.8, TONE_0)
@@ -1506,7 +1879,7 @@ render_world_health_bars :: proc(state: ^structs.Game_State, camera: rl.Camera2D
 	rl.DrawRectangleLinesEx({p_bar_x - 1, p_bar_y - 1, p_bar_w + 2, p_bar_h + 2}, 1.0, c2)
 }
 
-render_hud :: proc(state: ^structs.Game_State, theme: Layer_Theme) {
+render_hud :: proc(r: ^Renderer, state: ^structs.Game_State, theme: Layer_Theme) {
 	scale := states.hud_ui_scale(state)
 	rl.BeginMode2D(states.ui_camera(scale))
 	defer rl.EndMode2D()
@@ -1541,12 +1914,34 @@ render_hud :: proc(state: ^structs.Game_State, theme: Layer_Theme) {
 	rl.DrawRectangleLines(12, 10, stats_w + 20, 30, c2)
 	rl.DrawText(stats_text, 22, 16, 18, c3)
 
-	// Prominent HUD Player Health Bar (4-color chrome)
+	// Protagonist pixel portrait (Sheet 8: normal vs battered <30% HP) framed beside HP/MP bars
+	hp_ratio := clamp(state.player.hp / max(state.player.max_hp, 1.0), 0.0, 1.0)
 	hp_bar_x: i32 = 16
 	hp_bar_y: i32 = 50
 	hp_bar_w: i32 = 228
 	hp_bar_h: i32 = 20
-	hp_ratio := clamp(state.player.hp / max(state.player.max_hp, 1.0), 0.0, 1.0)
+
+	if r.sprites.hud_portrait.loaded {
+		port_x: i32 = 14
+		port_y: i32 = 48
+		port_s: i32 = 48
+		rl.DrawRectangle(port_x, port_y, port_s, port_s, c0)
+		rl.BeginShaderMode(r.palette_shader)
+			set_hit_flash(r, false)
+			port_frame := 1 if hp_ratio <= 0.30 else 0
+			draw_sheet_fit_box(
+				r.sprites.hud_portrait,
+				port_frame,
+				f32(port_x) + f32(port_s) * 0.5,
+				f32(port_y) + f32(port_s) * 0.5,
+				f32(port_s - 4),
+				f32(port_s - 4),
+				rl.WHITE,
+			)
+		rl.EndShaderMode()
+		rl.DrawRectangleLines(port_x, port_y, port_s, port_s, c3 if hp_ratio <= 0.30 else c2)
+		hp_bar_x = port_x + port_s + 10
+	}
 
 	rl.DrawRectangle(hp_bar_x - 2, hp_bar_y - 2, hp_bar_w + 4, hp_bar_h + 4, c0)
 	rl.DrawRectangle(hp_bar_x, hp_bar_y, hp_bar_w, hp_bar_h, c1)
@@ -1588,6 +1983,21 @@ render_hud :: proc(state: ^structs.Game_State, theme: Layer_Theme) {
 		next_y += 16
 	}
 
+	// Active player status debuff badge (7D row 1)
+	if state.player.slowed_timer > 0 && r.sprites.hud_badges.loaded {
+		bx := hp_bar_x
+		by := next_y
+		rl.DrawRectangle(bx, by, 20, 20, c0)
+		draw_sheet_fit_box(r.sprites.hud_badges, status_badge_frame(.Slow), f32(bx + 10), f32(by + 10), 16, 16, spec_chromatic_color(.Water))
+		rl.DrawRectangleLines(bx, by, 20, 20, spec_chromatic_color(.Water))
+		next_y += 24
+	}
+
+	// Ensure Spire whisper clears the portrait box
+	if r.sprites.hud_portrait.loaded && next_y < 102 {
+		next_y = 102
+	}
+
 	// Subtle exploration cue when unclaimed Layer 1 Element Spires exist (no directional pointer)
 	unclaimed_spires := 0
 	unlocked_spires := 0
@@ -1618,7 +2028,7 @@ render_hud :: proc(state: ^structs.Game_State, theme: Layer_Theme) {
 	}
 
 	// Bottom Skill Bar Menu (4-color chrome, specialized & magical skills break into chromatic hues)
-	render_skill_bar(&state.player, p, scale)
+	render_skill_bar(r, &state.player, p, scale)
 }
 
 render_wave_gap_banner :: proc(state: ^structs.Game_State, palette: Layer_Palette, scale: f32) {
@@ -1809,7 +2219,13 @@ category_ui_accent :: proc(cat: structs.Ability_Category, palette: Layer_Palette
 	return palette_color(palette, 2)
 }
 
-draw_ability_icon :: proc(id: structs.Ability_Id, cx, cy: i32, accent, bone: rl.Color) {
+draw_ability_icon :: proc(r: ^Renderer, id: structs.Ability_Id, cx, cy: i32, accent, bone: rl.Color, box_size: f32 = 34.0) {
+	if sheet, frame, ok := ability_icon_sheet_frame(&r.sprites, id); ok {
+		icon_tint := lerp_color(bone, accent, 0.55)
+		draw_sheet_fit_box(sheet, frame, f32(cx), f32(cy), box_size, box_size, icon_tint)
+		return
+	}
+
 	switch id {
 	case .None:
 	case .Sweep:
@@ -1895,7 +2311,7 @@ draw_ability_icon :: proc(id: structs.Ability_Id, cx, cy: i32, accent, bone: rl.
 	}
 }
 
-render_skill_bar :: proc(player: ^structs.Player, palette: Layer_Palette, scale: f32) {
+render_skill_bar :: proc(r: ^Renderer, player: ^structs.Player, palette: Layer_Palette, scale: f32) {
 	count := player.ability_count
 	if count <= 0 do return
 
@@ -1942,8 +2358,8 @@ render_skill_bar :: proc(player: ^structs.Player, palette: Layer_Palette, scale:
 		// Slot background
 		rl.DrawRectangle(sx, sy, slot_size, slot_size, c1)
 
-		// Draw distinct ability vector icon in slot center
-		draw_ability_icon(ability.id, sx + slot_size / 2, sy + slot_size / 2 - 4, accent, c3)
+		// Draw ability pixel icon in slot center (7A / 7B with vector fallback)
+		draw_ability_icon(r, ability.id, sx + slot_size / 2, sy + slot_size / 2 - 4, accent, c3, 38.0)
 
 		// XP progress bar at bottom of the slot
 		xp_req := abilities.xp_for_next_level(ability.level)
@@ -1992,13 +2408,39 @@ render_skill_bar :: proc(player: ^structs.Player, palette: Layer_Palette, scale:
 		rl.DrawRectangle(sx + slot_size - lvl_w - 6, sy + slot_size - 21, lvl_w + 4, 13, c0)
 		rl.DrawText(lvl_str, sx + slot_size - lvl_w - 4, sy + slot_size - 20, 12, c3)
 
-		// Slot key number at top-left, current upgrade focus tag at top-right
+		// Slot key number at top-left, element badge (if specialized), and upgrade focus badge at top-right
 		key_str := fmt.ctprintf("%d", i + 1)
 		rl.DrawText(key_str, sx + 4, sy + 3, 12, c3)
 
-		focus_short := upgrade_focus_short(ability.upgrade_focus)
-		fw := rl.MeasureText(focus_short, 10)
-		rl.DrawText(focus_short, sx + slot_size - fw - 4, sy + 4, 10, accent)
+		if ability.spec_type != .None {
+			if elem_frame, ok := element_badge_frame(ability.spec_type); ok && r.sprites.hud_badges.loaded {
+				draw_sheet_fit_box(
+					r.sprites.hud_badges,
+					elem_frame,
+					f32(sx + 24),
+					f32(sy + 10),
+					14.0,
+					14.0,
+					spec_chromatic_color(ability.spec_type),
+				)
+			}
+		}
+
+		if r.sprites.hud_focus.loaded {
+			draw_sheet_fit_box(
+				r.sprites.hud_focus,
+				focus_badge_frame(ability.upgrade_focus),
+				f32(sx + slot_size - 10),
+				f32(sy + 10),
+				14.0,
+				14.0,
+				accent,
+			)
+		} else {
+			focus_short := upgrade_focus_short(ability.upgrade_focus)
+			fw := rl.MeasureText(focus_short, 10)
+			rl.DrawText(focus_short, sx + slot_size - fw - 4, sy + 4, 10, accent)
+		}
 	}
 }
 
@@ -2061,7 +2503,7 @@ upgrade_focus_desc :: proc(id: structs.Ability_Id, f: structs.Upgrade_Focus) -> 
 	return ""
 }
 
-render_upgrade_select :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
+render_upgrade_select :: proc(r: ^Renderer, state: ^structs.Game_State, palette: Layer_Palette) {
 	c0 := palette_color(palette, 0, 215)
 	c1 := palette_color(palette, 1, 245)
 	c2 := palette_color(palette, 2, 255)
@@ -2115,6 +2557,17 @@ render_upgrade_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 
 		rx := i32(rect.x)
 		ry := i32(rect.y)
+		if r.sprites.hud_focus.loaded {
+			draw_sheet_fit_box(
+				r.sprites.hud_focus,
+				focus_badge_frame(f),
+				rect.x + rect.width - 24.0,
+				rect.y + 24.0,
+				24.0,
+				24.0,
+				c3 if is_cursor else accent,
+			)
+		}
 		rl.DrawText(fmt.ctprintf("[%d] %s", i + 1, upgrade_focus_name(f)), rx + 14, ry + 16, 18, c3)
 		rl.DrawText(upgrade_focus_desc(ability.id, f), rx + 14, ry + 54, 14, c2)
 		rl.DrawText(fmt.ctprintf("Current Ranks: %d", ability.focus_ranks[f]), rx + 14, ry + 94, 13, accent)
@@ -2337,7 +2790,7 @@ render_settings :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
 	)
 }
 
-render_loadout_select :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
+render_loadout_select :: proc(r: ^Renderer, state: ^structs.Game_State, palette: Layer_Palette) {
 	scale := states.loadout_ui_scale(state)
 	ui_w := states.ui_width(scale)
 	ui_h := states.ui_height(scale)
@@ -2377,7 +2830,7 @@ render_loadout_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 			def := abilities.ABILITY_DEFS[id]
 			accent := category_ui_accent(def.category, palette)
 			rl.DrawRectangleLines(sx, slots_y, slot_w, slot_h, accent)
-			draw_ability_icon(id, sx + 30, slots_y + slot_h / 2, accent, c3)
+			draw_ability_icon(r, id, sx + 30, slots_y + slot_h / 2, accent, c3, 38.0)
 			rl.DrawText(fmt.ctprintf("[%d] %s", i + 1, def.name), sx + 58, slots_y + 12, 18, c3)
 			rl.DrawText(category_label(def.category), sx + 58, slots_y + 36, 12, accent)
 		} else {
@@ -2429,7 +2882,7 @@ render_loadout_select :: proc(state: ^structs.Game_State, palette: Layer_Palette
 
 			rx := i32(rect.x)
 			ry := i32(rect.y)
-			draw_ability_icon(id, rx + 26, ry + i32(rect.height) / 2, cat_col, c3)
+			draw_ability_icon(r, id, rx + 26, ry + i32(rect.height) / 2, cat_col, c3, 34.0)
 
 			rl.DrawText(def.name, rx + 52, ry + 8, 17, c3)
 			cost_line := fmt.ctprintf("CD %.2fs  |  %.0f MP", def.cooldown_time, def.mana_cost) if def.mana_cost > 0 else fmt.ctprintf("CD %.2fs", def.cooldown_time)
@@ -2510,7 +2963,7 @@ render_pause :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
 	)
 }
 
-render_spire_select :: proc(state: ^structs.Game_State, palette: Layer_Palette) {
+render_spire_select :: proc(r: ^Renderer, state: ^structs.Game_State, palette: Layer_Palette) {
 	s_idx := state.active_spire_idx
 	if s_idx < 0 || s_idx >= state.spire_count do return
 
@@ -2534,7 +2987,13 @@ render_spire_select :: proc(state: ^structs.Game_State, palette: Layer_Palette) 
 	rl.BeginMode2D(states.ui_camera(scale))
 	defer rl.EndMode2D()
 
-	draw_centered_text(fmt.ctprintf("%s ELEMENT SPIRE", elem_label), y_off + 140, 40, elem_col, ui_w)
+	spire_title := fmt.ctprintf("%s ELEMENT SPIRE", elem_label)
+	draw_centered_text(spire_title, y_off + 140, 40, elem_col, ui_w)
+	if elem_frame, ok := element_badge_frame(elem); ok && r.sprites.hud_badges.loaded {
+		title_w := rl.MeasureText(spire_title, 40)
+		badge_x := f32((ui_w - title_w) / 2 - 26)
+		draw_sheet_fit_box(r.sprites.hud_badges, elem_frame, badge_x, f32(y_off + 158), 32.0, 32.0, elem_col)
+	}
 	draw_centered_text(spec_summary(elem), y_off + 192, 18, c3, ui_w)
 	draw_centered_text("Choose an eligible ability to infuse:", y_off + 232, 18, c2, ui_w)
 
@@ -2556,7 +3015,21 @@ render_spire_select :: proc(state: ^structs.Game_State, palette: Layer_Palette) 
 		ry := i32(rect.y)
 
 		icon_accent := elem_col if can_afford else c1
-		draw_ability_icon(ab.id, rx + 28, ry + 32, icon_accent, c3 if eligible else c2)
+		draw_ability_icon(r, ab.id, rx + 28, ry + 32, icon_accent, c3 if eligible else c2, 36.0)
+
+		if ab.spec_type != .None {
+			if cur_ef, ok := element_badge_frame(ab.spec_type); ok && r.sprites.hud_badges.loaded {
+				draw_sheet_fit_box(
+					r.sprites.hud_badges,
+					cur_ef,
+					rect.x + rect.width - 18.0,
+					rect.y + 20.0,
+					18.0,
+					18.0,
+					spec_chromatic_color(ab.spec_type),
+				)
+			}
+		}
 
 		rl.DrawText(fmt.ctprintf("[%d] %s", i + 1, def.name), rx + 54, ry + 14, 18, c3 if eligible else c2)
 		cur_spec_str := fmt.ctprintf("Lv.%d | %s", ab.level, spec_name(ab.spec_type)) if ab.spec_type != .None else fmt.ctprintf("Lv.%d | Unspecialized", ab.level)

@@ -94,5 +94,30 @@ trigger_ability :: proc(state: ^structs.Game_State, slot: int, aim_dir, move_inp
 		state.player.mana = max(0, state.player.mana - cost)
 	}
 	ability.cooldown = ability.cooldown_time
+
+	// Update held weapon & action pose animation to match the cast ability
+	switch ability.id {
+	case .Sweep, .Stab, .Lunge, .Reflect:
+		state.player.active_weapon = .Sword
+		state.player.melee_anim_timer = structs.ATTACK_ANIM_DUR
+	case .Knife_Throw:
+		state.player.active_weapon = .Dagger
+		state.player.melee_anim_timer = structs.ATTACK_ANIM_DUR
+	case .Mana_Bolt, .Mana_Shield, .Mana_Nova, .Mana_Orb, .Mend:
+		state.player.active_weapon = .Wand
+		state.player.cast_anim_timer = structs.CAST_ANIM_DUR
+	case .Dash, .Haste, .None:
+		// Utility abilities keep whichever weapon the player currently holds
+	}
+
+	// Snap facing toward aim direction for directional combat casts
+	if ability.id != .Dash && ability.id != .Haste {
+		if abs(aim_dir.x) >= abs(aim_dir.y) * 0.85 {
+			state.player.facing_dir = .Right if aim_dir.x >= 0 else .Left
+		} else {
+			state.player.facing_dir = .Down if aim_dir.y >= 0 else .Up
+		}
+	}
+
 	cast_proc(state, slot, aim_dir, move_input)
 }

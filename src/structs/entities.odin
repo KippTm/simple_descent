@@ -185,6 +185,8 @@ Enemy :: struct {
 	slow_timer:            f32,
 	crush_timer:           f32,
 	hit_flash_timer:       f32,
+	attack_anim_timer:     f32,
+	facing_left:           bool,
 	last_hit_ability_slot: int,
 	last_query_stamp:      u32,
 }
@@ -218,6 +220,7 @@ Element_Spire :: struct {
 	guardian_defeated: bool,
 	claimed:           bool,
 	discovered:        bool,
+	deplete_timer:     f32,
 }
 
 Projectile_Kind :: enum u8 {
@@ -249,9 +252,28 @@ Projectile :: struct {
 	pulse_interval: f32,
 }
 
+Facing_Dir :: enum u8 {
+	Right,
+	Left,
+	Down,
+	Up,
+}
+
+Weapon_Kind :: enum u8 {
+	Sword,
+	Wand,
+	Dagger,
+}
+
 Player :: struct {
 	pos:                    [2]f32,
 	vel:                    [2]f32,
+	aim_dir:                [2]f32,
+	facing_dir:             Facing_Dir,
+	active_weapon:          Weapon_Kind,
+	cast_anim_timer:        f32,
+	melee_anim_timer:       f32,
+	hurt_anim_timer:        f32,
 	hp:                     f32,
 	max_hp:                 f32,
 	hp_regen:               f32,

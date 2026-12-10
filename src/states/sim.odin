@@ -455,10 +455,13 @@ update_playing :: proc(state: ^structs.Game_State, dt: f32, camera: rl.Camera2D)
 	// 4. Update Enemies (Aggro AI, Spire Guardian Specials, Separation & Contact Damage)
 	entities.update_enemies(state, dt)
 
-	// Mark nearby spires as discovered as the player explores the arena
+	// Mark nearby spires as discovered and tick depletion collapse animations
 	for i in 0 ..< state.spire_count {
 		if !state.spires[i].discovered && linalg.length2(state.player.pos - state.spires[i].pos) <= 640.0 * 640.0 {
 			state.spires[i].discovered = true
+		}
+		if state.spires[i].deplete_timer > 0 {
+			state.spires[i].deplete_timer = max(0, state.spires[i].deplete_timer - dt)
 		}
 	}
 

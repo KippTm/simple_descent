@@ -75,4 +75,64 @@ load_sound_pool :: proc(path: cstring) -> Sound_Pool {
 }
 
 unload_sound_pool :: proc(pool: ^Sound_Pool) {
-	for i in 0..<POOL_SIZE ## % (`slash`, (`~35–50 **Core **Hit **Per-Layer + --- // 1) 1. 15 2. 3. 4–5 5. :="1.0" :: Add Ambient AoE Assign Cooldown Drop Example: Gate:** Implementation Loops:** Milestones Next POOL_SIZE SFX Set:** ^Audio_Manager) ^Audio_Manager, ^Sound_Pool, `.ogg` `.wav` ``` ```` `cast`, `hit`, `play_pooled` `player_hurt`) `set_layer_music` `spec_trigger`, a am.bgm="rl.LoadMusicStream(path)" am.bgm.looping="true" am.has_bgm and base bool) cleaves combat cstring, cues destroy_audio drone/ambient enemies events. exact f32="0.45)" frame hit hitting if in into is_specialized is_specialized: layer loop minimum ms`) on once one optional path: per per-sound pitch pitch) pitch_jitter="0.05)" pitch_jitter) pitch_jitter: play_attack_impact play_pooled play_pooled(&am.sfx_hit, play_pooled(&am.sfx_spec_trigger, pool.next_idx="(pool.next_idx" proc(am: proc(pool: rand.float32_range(-pitch_jitter, rather retrigger rl.CloseAudioDevice() rl.PlayMusicStream(am.bgm) rl.PlaySound(snd) rl.SetMusicVolume(am.bgm, rl.SetSoundPitch(snd, rl.SetSoundVolume(snd, rl.StopMusicStream(am.bgm) rl.UnloadMusicStream(am.bgm) rl.UnloadSound(pool.base) rl.UnloadSoundAlias(pool.aliases[i]) rl.UpdateMusicStream(am.bgm) same set_layer_music snd so specialization stacking than the them timer times. tiny transitions. trigger unload_sound_pool(&am.sfx_hit) unload_sound_pool(&am.sfx_slash) unload_sound_pool(&am.sfx_spec_trigger) update_audio volume="0.95," volume) volume: wide wire { }>
+	for i in 0..<POOL_SIZE {
+		rl.UnloadSoundAlias(pool.aliases[i])
+	}
+	rl.UnloadSound(pool.base)
+}
+
+set_layer_music :: proc(am: ^Audio_Manager, path: cstring, volume: f32 = 0.45) {
+	if am.has_bgm {
+		rl.StopMusicStream(am.bgm)
+		rl.UnloadMusicStream(am.bgm)
+	}
+	am.bgm = rl.LoadMusicStream(path)
+	am.bgm.looping = true
+	rl.SetMusicVolume(am.bgm, volume)
+	rl.PlayMusicStream(am.bgm)
+	am.has_bgm = true
+}
+
+update_audio :: proc(am: ^Audio_Manager) {
+	if am.has_bgm {
+		rl.UpdateMusicStream(am.bgm)
+	}
+}
+
+play_pooled :: proc(pool: ^Sound_Pool, volume: f32 = 1.0, pitch_jitter: f32 = 0.05) {
+	snd := pool.aliases[pool.next_idx]
+	pool.next_idx = (pool.next_idx + 1) % POOL_SIZE
+	pitch := 1.0 + rand.float32_range(-pitch_jitter, pitch_jitter)
+	rl.SetSoundPitch(snd, pitch)
+	rl.SetSoundVolume(snd, volume)
+	rl.PlaySound(snd)
+}
+
+// Example: layer a specialization accent over the base dry hit
+play_attack_impact :: proc(am: ^Audio_Manager, is_specialized: bool) {
+	play_pooled(&am.sfx_hit, volume = 0.95, pitch_jitter = 0.05)
+	if is_specialized {
+		play_pooled(&am.sfx_spec_trigger, volume = 0.95, pitch_jitter = 0.05)
+	}
+}
+
+destroy_audio :: proc(am: ^Audio_Manager) {
+	if am.has_bgm {
+		rl.StopMusicStream(am.bgm)
+		rl.UnloadMusicStream(am.bgm)
+	}
+	unload_sound_pool(&am.sfx_slash)
+	unload_sound_pool(&am.sfx_hit)
+	unload_sound_pool(&am.sfx_spec_trigger)
+	rl.CloseAudioDevice()
+}
+```
+
+---
+
+## 5. Next Implementation Milestones
+
+1. **Core SFX Set:** Drop 4–5 `.wav` cues (`slash`, `hit`, `cast`, `spec_trigger`, `player_hurt`) into `assets/audio/sfx/` and wire them to combat events (see [sfx_spec.md](sfx_spec.md) for the complete sound list and synth specs).
+2. **Hit Cooldown Gate:** Add a tiny per-sound minimum retrigger timer (`~35–50 ms`) so wide AoE cleaves hitting 15 enemies on the exact same frame trigger `hit` once rather than stacking 15 times.
+3. **Per-Layer Ambient Loops:** Assign one `.ogg` drone/ambient loop per layer and trigger `set_layer_music` on layer transitions.
+

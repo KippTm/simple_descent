@@ -41,6 +41,10 @@ STAB_VISUAL_DUR        :: 0.36
 LUNGE_VISUAL_DUR       :: 0.38
 NOVA_VISUAL_DUR        :: 0.32
 MEND_BURST_VISUAL_DUR  :: 0.32
+CAST_ANIM_DUR          :: 0.28
+ATTACK_ANIM_DUR        :: 0.32
+HURT_ANIM_DUR          :: 0.22
+SPIRE_DEPLETE_ANIM_DUR :: 0.42
 PLAYER_IFRAME_DURATION :: 0.55
 PLAYER_BASE_MAX_MANA   :: 60.0 // Starting max mana pool
 PLAYER_MANA_REGEN      :: 2.5  // Slow passive mana recovery (MP/s)

@@ -66,6 +66,7 @@ try_infuse_from_active_spire :: proc(state: ^structs.Game_State, slot: int) -> b
 
 	if abilities.grant_specialization(&state.player.abilities[slot], spire.element, 1) {
 		spire.claimed = true
+		spire.deplete_timer = structs.SPIRE_DEPLETE_ANIM_DUR
 		state.active_spire_idx = -1
 		change_state(state, .Playing)
 		return true

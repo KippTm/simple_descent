@@ -82,6 +82,8 @@ Renderer :: struct {
 
 	current_palette:    Layer_Palette,
 	bleed_strength:     f32,
+
+	sprites:            Sprite_Bank,
 }
 
 load_fragment_shader :: proc(disk_path: cstring, embedded_src: string, required_uniform: cstring) -> rl.Shader {
@@ -145,12 +147,14 @@ init_renderer :: proc() -> Renderer {
 	r.bleed_strength_loc = rl.GetShaderLocation(r.composite_shader, "u_bleed_strength")
 
 	r.bleed_strength = 0.78
+	r.sprites = init_sprite_bank()
 	set_layer_palette(&r, PALETTE_ASH_RUINS)
 	set_hit_flash(&r, false)
 	return r
 }
 
 destroy_renderer :: proc(r: ^Renderer) {
+	destroy_sprite_bank(&r.sprites)
 	rl.UnloadRenderTexture(r.world_rt)
 	rl.UnloadRenderTexture(r.vfx_rt)
 	rl.UnloadTexture(r.glow_tex)
