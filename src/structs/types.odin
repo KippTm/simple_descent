@@ -34,7 +34,7 @@ STARTING_ABILITY_COUNT :: 3
 UPGRADE_FOCUS_INTERVAL :: 3 // Choose/change upgrade focus every 3rd level (3, 6, 9, ...)
 
 // Melee Sweep, Stab & Dash Configuration
-MELEE_RANGE            :: 68.0
+MELEE_RANGE            :: 84.0
 MELEE_HALF_ANGLE       :: 0.85 // ~48 degrees half-angle (~97 degree total swing arc)
 MELEE_SWING_VISUAL_DUR :: 0.38
 STAB_VISUAL_DUR        :: 0.36
@@ -64,21 +64,21 @@ WAVE_SPAWN_BOSS_MIN_DIST   :: 560.0  // Minimum spawn distance for bosses
 WAVE_SPAWN_BASE_MAX_DIST   :: 1350.0 // Base outer spawn radius on wave 1
 WAVE_SPAWN_MAX_DIST_STEP   :: 90.0   // Extra outer spawn radius per wave
 WAVE_SPAWN_MAX_DIST_CAP    :: 2150.0 // Maximum outer spawn radius
-WAVE_SPAWN_MIN_SPACING     :: 34.0   // Minimum spacing between members within a group
+WAVE_SPAWN_MIN_SPACING     :: 52.0   // Minimum spacing between members within a group
 
 // Layer 1 Basic Element Spire Configuration
 SPIRE_MIN_WAVE          :: 5      // Earliest wave on which element spires can appear
 SPIRE_SPAWN_MIN_DIST    :: 1150.0 // Far enough that the player must search the arena
 SPIRE_SPAWN_MAX_DIST    :: 1950.0
 SPIRE_MIN_SEPARATION    :: 750.0
-SPIRE_RADIUS            :: 24.0
-SPIRE_INTERACT_RADIUS   :: 86.0
+SPIRE_RADIUS            :: 28.0
+SPIRE_INTERACT_RADIUS   :: 96.0
 SPIRE_GUARDIAN_HP_MULT  :: 2.5    // Significantly tougher than standard mobs
 SPIRE_GUARDIAN_DMG_MULT :: 1.25
 
 // Spatial Hash Grid Configuration
 // Using a power-of-two bucket count allows fast bitwise modulo (& (GRID_BUCKETS - 1))
-GRID_CELL_SIZE :: 32.0
+GRID_CELL_SIZE :: 64.0
 GRID_BUCKETS   :: 4096
 
 // -----------------------------------------------------------------------------

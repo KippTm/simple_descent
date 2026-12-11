@@ -15,7 +15,7 @@ test_enemy_tiers_strictly_stronger_from_base :: proc(t: ^testing.T) {
 	testing.expect_value(t, base.tier, 1)
 	testing.expect_value(t, base.base_hp, f32(40.0))
 	testing.expect_value(t, base.base_damage, f32(12.0))
-	testing.expect_value(t, base.radius, f32(10.0))
+	testing.expect_value(t, base.radius, f32(16.0))
 	testing.expect_value(t, base.xp_reward, f32(2.0))
 
 	// Every successive tier must be strictly stronger in HP, damage, and XP

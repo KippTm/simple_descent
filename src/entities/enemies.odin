@@ -99,7 +99,7 @@ spawn_spire_guardian :: proc(
 		max_hp                = scaled_hp,
 		damage                = scaled_damage,
 		speed                 = scaled_speed,
-		radius                = 19.5,
+		radius                = 26.0,
 		kind                  = .Elite_Vanguard,
 		spec_type             = element,
 		is_spire_guardian     = true,

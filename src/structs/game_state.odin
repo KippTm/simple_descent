@@ -39,6 +39,7 @@ Game_State :: struct {
 	active_spire_idx:       int,
 	spire_select_cursor:    int,
 	should_quit:            bool,
+	debug_hitboxes:         bool,
 
 	player:                 Player,
 

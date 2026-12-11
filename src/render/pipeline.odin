@@ -3,14 +3,15 @@ package render
 import "core:math"
 import "core:strings"
 import rl "vendor:raylib"
+import rlgl "vendor:raylib/rlgl"
 import "../structs"
 
 // -----------------------------------------------------------------------------
 // Multi-Pass 4-Color + Chromatic Bleed Rendering Pipeline (docs/art.md)
 // -----------------------------------------------------------------------------
 
-VIRTUAL_W :: 480
-VIRTUAL_H :: 270
+VIRTUAL_W :: 1280
+VIRTUAL_H :: 720
 
 GLOW_TEX_SIZE :: 64
 
@@ -133,7 +134,7 @@ init_renderer :: proc() -> Renderer {
 	r.world_rt = rl.LoadRenderTexture(VIRTUAL_W, VIRTUAL_H)
 	r.vfx_rt = rl.LoadRenderTexture(VIRTUAL_W, VIRTUAL_H)
 
-	rl.SetTextureFilter(r.world_rt.texture, .POINT)
+	rl.SetTextureFilter(r.world_rt.texture, .BILINEAR)
 	rl.SetTextureFilter(r.vfx_rt.texture, .BILINEAR)
 
 	r.glow_tex = generate_radial_glow_texture()
@@ -163,14 +164,109 @@ destroy_renderer :: proc(r: ^Renderer) {
 }
 
 set_layer_palette :: proc(r: ^Renderer, palette: Layer_Palette) {
+	if rl.IsWindowReady() {
+		rlgl.DrawRenderBatchActive()
+	}
 	r.current_palette = palette
 	p := palette
 	rl.SetShaderValueV(r.palette_shader, r.palette_loc, raw_data(p[:]), .VEC4, 4)
 }
 
 set_hit_flash :: proc(r: ^Renderer, enabled: bool) {
+	if rl.IsWindowReady() {
+		rlgl.DrawRenderBatchActive()
+	}
 	val: f32 = 1.0 if enabled else 0.0
 	rl.SetShaderValue(r.palette_shader, r.hit_flash_loc, &val, .FLOAT)
+}
+
+// -----------------------------------------------------------------------------
+// Figure-Ground Role Sub-Palettes (Option B: Value Hierarchy + Temperature Split)
+// -----------------------------------------------------------------------------
+// Derives coordinated 4-tone palettes from each layer's base theme so the floor
+// recedes into cool dark ash, props sit cleanly in the mid-ground, enemies read
+// as gritty warm rust-umber/bone, and the protagonist pops in crisp silver-steel.
+
+mix_tone :: #force_inline proc(a, b: [4]f32, t: f32) -> [4]f32 {
+	k := clamp(t, f32(0.0), f32(1.0))
+	return {
+		clamp(a[0] + (b[0] - a[0]) * k, f32(0.0), f32(1.0)),
+		clamp(a[1] + (b[1] - a[1]) * k, f32(0.0), f32(1.0)),
+		clamp(a[2] + (b[2] - a[2]) * k, f32(0.0), f32(1.0)),
+		1.0,
+	}
+}
+
+scale_tone :: #force_inline proc(c: [4]f32, tint: [3]f32) -> [4]f32 {
+	return {
+		clamp(c[0] * tint[0], f32(0.0), f32(1.0)),
+		clamp(c[1] * tint[1], f32(0.0), f32(1.0)),
+		clamp(c[2] * tint[2], f32(0.0), f32(1.0)),
+		1.0,
+	}
+}
+
+// Recessed cool dark ash/stone floor: low luminance & low contrast so actors never wash into tiles
+role_ground_palette :: proc(base: Layer_Palette) -> Layer_Palette {
+	return Layer_Palette{
+		scale_tone(base[0], {0.50, 0.55, 0.65}),
+		scale_tone(base[1], {0.50, 0.56, 0.66}),
+		scale_tone(base[2], {0.46, 0.50, 0.58}),
+		scale_tone(base[3], {0.32, 0.35, 0.40}),
+	}
+}
+
+// Muted neutral-cool mid-ground props (trees, walls, boulders, rubble): lifted above floor, below actors
+role_prop_palette :: proc(base: Layer_Palette) -> Layer_Palette {
+	return Layer_Palette{
+		scale_tone(base[0], {0.42, 0.44, 0.50}),
+		scale_tone(base[1], {0.72, 0.76, 0.84}),
+		scale_tone(base[2], {0.74, 0.75, 0.80}),
+		scale_tone(base[3], {0.58, 0.58, 0.60}),
+	}
+}
+
+// Monumental carved stone obelisk palette for Element Spires
+role_spire_palette :: proc(base: Layer_Palette) -> Layer_Palette {
+	return Layer_Palette{
+		{0.025, 0.025, 0.035, 1.0},
+		scale_tone(base[1], {0.92, 0.94, 1.00}),
+		scale_tone(base[2], {1.08, 1.08, 1.12}),
+		scale_tone(base[3], {0.92, 0.92, 0.95}),
+	}
+}
+
+// Hostile weathered rust-umber & stark pale-bone enemy palette (warm gritty contrast vs cool floor & steel hero)
+role_enemy_palette :: proc(base: Layer_Palette) -> Layer_Palette {
+	return Layer_Palette{
+		{0.02, 0.015, 0.02, 1.0}, // Pitch ink silhouette outline
+		mix_tone(base[1], {0.36, 0.21, 0.19, 1.0}, 0.58),
+		mix_tone(base[2], {0.64, 0.45, 0.36, 1.0}, 0.58),
+		mix_tone(base[3], {0.95, 0.86, 0.72, 1.0}, 0.60),
+	}
+}
+
+// Monolithic Spire Sentinel palette: stark runic stone subtly whispered with its spire's element hue
+role_guardian_palette :: proc(base: Layer_Palette, spec_col: rl.Color) -> Layer_Palette {
+	sr := f32(spec_col.r) / 255.0
+	sg := f32(spec_col.g) / 255.0
+	sb := f32(spec_col.b) / 255.0
+	return Layer_Palette{
+		{0.02, 0.02, 0.025, 1.0},
+		mix_tone(base[1], {sr * 0.42, sg * 0.42, sb * 0.42, 1.0}, 0.28),
+		mix_tone(base[2], {0.55 + sr * 0.28, 0.55 + sg * 0.28, 0.55 + sb * 0.28, 1.0}, 0.45),
+		mix_tone(base[3], {0.72 + sr * 0.28, 0.72 + sg * 0.28, 0.72 + sb * 0.28, 1.0}, 0.45),
+	}
+}
+
+// Hero burnished cold-steel / gleaming ivory-silver palette: brightest, cleanest Pass 1 contrast
+role_player_palette :: proc(base: Layer_Palette) -> Layer_Palette {
+	return Layer_Palette{
+		{0.02, 0.02, 0.03, 1.0}, // Crisp dark ink outline
+		mix_tone(base[1], {0.24, 0.29, 0.38, 1.0}, 0.72), // Deep steel-slate gambeson
+		mix_tone(base[2], {0.64, 0.70, 0.78, 1.0}, 0.76), // Bright burnished steel pauldrons & helm
+		mix_tone(base[3], {0.98, 0.97, 0.93, 1.0}, 0.82), // Gleaming ivory-steel specular rim & blade
+	}
 }
 
 active_layer_theme :: proc(state: ^structs.Game_State) -> Layer_Theme {

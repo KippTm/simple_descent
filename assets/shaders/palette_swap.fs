@@ -11,7 +11,13 @@ out vec4 finalColor;
 
 void main() {
 	vec4 texel = texture(texture0, fragTexCoord);
-	float alpha = texel.a * fragColor.a;
+	// Hard cutout on texture alpha keeps mipmapped/trilinear sprite silhouettes razor-sharp
+	// while untextured procedural shapes (1x1 opaque white texture) keep full fragColor.a control.
+	if (texel.a < 0.45) {
+		discard;
+	}
+
+	float alpha = fragColor.a;
 	if (alpha < 0.01) {
 		discard;
 	}
@@ -21,10 +27,10 @@ void main() {
 		return;
 	}
 
-	// Quantize grayscale tone into palette index 0..3.
-	// Multiplying texel.r * fragColor.r supports both 4-tone grayscale sprites (tinted WHITE)
-	// and untextured procedural shapes (which bind raylib's 1x1 white default texture).
-	float tone = texel.r * fragColor.r;
+	// Recover un-darkened foreground luminance on mipmapped borders (transparent pixels are 0,0,0,0)
+	// and quantize strictly into the 4 exact layer palette bands.
+	float src_r = clamp(texel.r / max(texel.a, 0.001), 0.0, 1.0);
+	float tone = src_r * fragColor.r;
 	int idx = clamp(int(floor(tone * 3.999)), 0, 3);
 	finalColor = vec4(u_palette[idx].rgb, alpha);
 }

@@ -25,7 +25,7 @@ init_player :: proc(
 		max_mana               = structs.PLAYER_BASE_MAX_MANA,
 		mana_regen             = structs.PLAYER_MANA_REGEN,
 		speed                  = 220,
-		radius                 = 10,
+		radius                 = 14,
 		melee_swing_dir        = {1, 0},
 		melee_swing_range      = structs.MELEE_RANGE,
 		melee_swing_half_angle = structs.MELEE_HALF_ANGLE,

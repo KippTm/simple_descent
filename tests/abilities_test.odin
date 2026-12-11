@@ -54,8 +54,8 @@ test_stab_hits_shorter_narrow_line_only :: proc(t: ^testing.T) {
 
 	// Enemy 0: straight ahead within Stab's 86px range
 	entities.spawn_enemy(state, {80, 0}, .Basic_Chaser)
-	// Enemy 1: beyond Stab's new shorter range (86 + 14 + 10 = 110 max tip reach, so 115 is out)
-	entities.spawn_enemy(state, {115, 0}, .Basic_Chaser)
+	// Enemy 1: beyond Stab's range (86 + 14 + 16 = 116 max tip reach, so 122 is out)
+	entities.spawn_enemy(state, {122, 0}, .Basic_Chaser)
 	// Enemy 2: off-axis to the side (outside narrow stab width)
 	entities.spawn_enemy(state, {35, 45}, .Basic_Chaser)
 
@@ -289,9 +289,9 @@ test_lunge_shorter_than_dash_and_stab :: proc(t: ^testing.T) {
 	testing.expect(t, lunge_travel < dash_travel, "Expected Lunge range to be shorter than Dash")
 	testing.expect(t, abilities.LUNGE_HITBOX_RANGE < abilities.STAB_RANGE, "Expected Lunge hitbox to be shorter than Stab")
 
-	// Enemy in front within Lunge hitbox (40px) is hit; enemy at 80px (Stab range) is missed
+	// Enemy in front within Lunge hitbox (40px) is hit; enemy at 92px (Stab range) is missed
 	entities.spawn_enemy(state, {40, 0}, .Basic_Chaser)
-	entities.spawn_enemy(state, {80, 0}, .Basic_Chaser)
+	entities.spawn_enemy(state, {92, 0}, .Basic_Chaser)
 	entities.grid_rebuild(state)
 
 	abilities.trigger_ability(state, 0, {1, 0}, {0, 0})

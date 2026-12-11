@@ -12,6 +12,9 @@ Sprite_Sheet :: struct {
 	cols:   int,
 	rows:   int,
 	count:  int,
+	cell_w: f32,
+	cell_h: f32,
+	pad:    f32,
 	loaded: bool,
 }
 
@@ -60,22 +63,93 @@ Sprite_Bank :: struct {
 	hud_portrait: Sprite_Sheet, // 8  (2x1, 2 frames): 0=normal, 1=low-HP battered
 }
 
+// Transparent gutter added around every cell of multi-frame sheets so GPU mipmaps
+// never bleed across adjacent sprite frames when downscaling with trilinear filtering.
+SHEET_CELL_PAD :: 8
+
 load_sprite_sheet :: proc(path: cstring, cols, rows, count: int) -> Sprite_Sheet {
+	c := max(cols, 1)
+	r := max(rows, 1)
+	n := max(count, 1)
 	if !rl.IsWindowReady() || !rl.FileExists(path) {
-		return Sprite_Sheet{cols = max(cols, 1), rows = max(rows, 1), count = max(count, 1)}
+		return Sprite_Sheet{cols = c, rows = r, count = n}
 	}
-	tex := rl.LoadTexture(path)
+
+	img := rl.LoadImage(path)
+	if img.data == nil || img.width <= 0 || img.height <= 0 {
+		return Sprite_Sheet{cols = c, rows = r, count = n}
+	}
+	defer rl.UnloadImage(img)
+
+	cell_w := img.width / i32(c)
+	cell_h := img.height / i32(r)
+	tex: rl.Texture2D
+	pad_px: i32 = 0
+
+	if (c > 1 || r > 1) && (img.format == .UNCOMPRESSED_R8G8B8A8 || img.format == .UNCOMPRESSED_R8G8B8) {
+		pad_px = SHEET_CELL_PAD
+		stride_w := cell_w + pad_px * 2
+		stride_h := cell_h + pad_px * 2
+		dst_w := stride_w * i32(c)
+		dst_h := stride_h * i32(r)
+		padded := rl.GenImageColor(dst_w, dst_h, {0, 0, 0, 0})
+		defer rl.UnloadImage(padded)
+
+		dst_pixels := ([^][4]u8)(padded.data)
+		src_w := img.width
+
+		for row in 0 ..< r {
+			for col in 0 ..< c {
+				src_x0 := i32(col) * cell_w
+				src_y0 := i32(row) * cell_h
+				dst_x0 := i32(col) * stride_w + pad_px
+				dst_y0 := i32(row) * stride_h + pad_px
+
+				if img.format == .UNCOMPRESSED_R8G8B8A8 {
+					src_pixels := ([^][4]u8)(img.data)
+					for y in 0 ..< cell_h {
+						s_row := (src_y0 + y) * src_w + src_x0
+						d_row := (dst_y0 + y) * dst_w + dst_x0
+						for x in 0 ..< cell_w {
+							dst_pixels[d_row + x] = src_pixels[s_row + x]
+						}
+					}
+				} else {
+					src_pixels := ([^][3]u8)(img.data)
+					for y in 0 ..< cell_h {
+						s_row := (src_y0 + y) * src_w + src_x0
+						d_row := (dst_y0 + y) * dst_w + dst_x0
+						for x in 0 ..< cell_w {
+							rgb := src_pixels[s_row + x]
+							dst_pixels[d_row + x] = {rgb[0], rgb[1], rgb[2], 255}
+						}
+					}
+				}
+			}
+		}
+		tex = rl.LoadTextureFromImage(padded)
+	} else {
+		tex = rl.LoadTextureFromImage(img)
+	}
+
 	if tex.id == 0 {
-		return Sprite_Sheet{cols = max(cols, 1), rows = max(rows, 1), count = max(count, 1)}
+		return Sprite_Sheet{cols = c, rows = r, count = n}
 	}
-	// Strict nearest-neighbor filtering preserves exact 4-tone grayscale indices for palette_swap.fs
-	rl.SetTextureFilter(tex, .POINT)
+
+	// Generate mipmaps + trilinear filtering so high-detail 100-270px sheets downscale smoothly
+	// without Nyquist aliasing/grain; palette_swap.fs snaps each pixel back to the 4 layer colors.
+	rl.GenTextureMipmaps(&tex)
+	rl.SetTextureFilter(tex, .TRILINEAR)
 	rl.SetTextureWrap(tex, .CLAMP)
+
 	return Sprite_Sheet{
 		tex    = tex,
-		cols   = max(cols, 1),
-		rows   = max(rows, 1),
-		count  = max(count, 1),
+		cols   = c,
+		rows   = r,
+		count  = n,
+		cell_w = f32(cell_w),
+		cell_h = f32(cell_h),
+		pad    = f32(pad_px),
 		loaded = true,
 	}
 }
@@ -170,15 +244,15 @@ sheet_frame_rect :: #force_inline proc(sheet: Sprite_Sheet, frame: int, flip_x: 
 	idx := clamp(frame, 0, max(sheet.count - 1, 0))
 	col := idx % sheet.cols
 	row := idx / sheet.cols
-	cell_w := f32(sheet.tex.width) / f32(sheet.cols)
-	cell_h := f32(sheet.tex.height) / f32(sheet.rows)
+	stride_w := sheet.cell_w + sheet.pad * 2.0
+	stride_h := sheet.cell_h + sheet.pad * 2.0
 	src := rl.Rectangle{
-		f32(col) * cell_w,
-		f32(row) * cell_h,
-		-cell_w if flip_x else cell_w,
-		cell_h,
+		f32(col) * stride_w + sheet.pad,
+		f32(row) * stride_h + sheet.pad,
+		-sheet.cell_w if flip_x else sheet.cell_w,
+		sheet.cell_h,
 	}
-	return src, cell_w, cell_h
+	return src, sheet.cell_w, sheet.cell_h
 }
 
 // Draw a sprite frame normalized to `target_h` world units, anchored at bottom-center `(0.5, anchor_y)`.
@@ -225,6 +299,33 @@ draw_sheet_centered :: proc(
 	draw_h := cell_h * scale
 	dst := rl.Rectangle{center_pos.x, center_pos.y, draw_w, draw_h}
 	origin := rl.Vector2{draw_w * 0.5, draw_h * 0.5}
+	rl.DrawTexturePro(sheet.tex, src, dst, origin, rotation_deg, tint)
+	return true
+}
+
+// Draw a sprite frame with an explicit normalized pivot point `(pivot_u, pivot_v)` inside the cell
+// placed directly at `pivot_pos` (e.g. a weapon's hilt anchored onto the character's hand).
+draw_sheet_pivoted :: proc(
+	sheet: Sprite_Sheet,
+	frame: int,
+	pivot_pos: [2]f32,
+	target_size: f32,
+	pivot_u, pivot_v: f32,
+	rotation_deg: f32 = 0.0,
+	flip_x: bool = false,
+	tint: rl.Color = rl.WHITE,
+) -> bool {
+	if !sheet.loaded do return false
+	src, cell_w, cell_h := sheet_frame_rect(sheet, frame, flip_x)
+	max_dim := max(cell_w, cell_h)
+	if max_dim <= 0 do return false
+
+	scale := target_size / max_dim
+	draw_w := cell_w * scale
+	draw_h := cell_h * scale
+	u := (1.0 - pivot_u) if flip_x else pivot_u
+	dst := rl.Rectangle{pivot_pos.x, pivot_pos.y, draw_w, draw_h}
+	origin := rl.Vector2{draw_w * u, draw_h * pivot_v}
 	rl.DrawTexturePro(sheet.tex, src, dst, origin, rotation_deg, tint)
 	return true
 }

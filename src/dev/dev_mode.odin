@@ -141,6 +141,7 @@ KNOWN_COMMANDS := [?]string {
 	"/spec_add",
 	"/invuln",
 	"/god",
+	"/hitboxes",
 }
 
 @(private = "file")
@@ -834,6 +835,25 @@ cmd_invuln :: proc(state: ^structs.Game_State, tokens: []string) -> bool {
 }
 
 @(private = "file")
+cmd_hitboxes :: proc(state: ^structs.Game_State, tokens: []string) -> bool {
+	if len(tokens) == 1 {
+		state.debug_hitboxes = !state.debug_hitboxes
+	} else {
+		switch ascii_lower(tokens[1]) {
+		case "on", "true", "1":
+			state.debug_hitboxes = true
+		case "off", "false", "0":
+			state.debug_hitboxes = false
+		case:
+			log_push(.Error, "Usage: /hitboxes [on|off]")
+			return false
+		}
+	}
+	log_printf(.Success, "Hitbox overlay: %s", "ON" if state.debug_hitboxes else "OFF")
+	return true
+}
+
+@(private = "file")
 cmd_list :: proc(state: ^structs.Game_State) {
 	inv_txt := "ON" if g_console.invuln_enabled else "OFF"
 	log_printf(
@@ -882,6 +902,7 @@ cmd_help :: proc() {
 	log_push(.Info, "  /ability_sub <levels> [focus] <ability|slot>")
 	log_push(.Info, "  /ability_spec <fire|water|earth|wind|blood|ice|storm|none> [tier] <ability|slot>")
 	log_push(.Info, "  /invuln [on|off]   (alias: /god)")
+	log_push(.Info, "  /hitboxes [on|off] (draw collision circles & hand anchor)")
 	log_push(.Info, "  /list | /clear | /help")
 }
 
@@ -987,6 +1008,9 @@ dev_execute_command_impl :: proc(state: ^structs.Game_State, raw_cmd: string) ->
 
 	case "invuln", "god":
 		return cmd_invuln(state, tokens)
+
+	case "hitboxes", "hitbox":
+		return cmd_hitboxes(state, tokens)
 
 	case:
 		log_printf(.Error, "Unknown command '%s'. Type /help for commands.", tokens[0])
